@@ -149,7 +149,7 @@ function mentions(title, sym, name) {
   return l.indexOf(first) >= 0 || (ALSO[t] && l.indexOf(ALSO[t]) >= 0) || (t.length >= 3 && new RegExp('\\b' + t.replace(/\W/g, '\\$&') + '\\b').test(title)) || new RegExp('[(:]\\s*' + t.replace(/\W/g, '\\$&') + '\\)').test(title);
 }
 // Law-firm adverts and fund-holding filler flood the feeds and say nothing about the company.
-var JUNK = /law firm|\bLLP\b|class action|shareholder alert|investor alert|deadline (alert|reminder)|lost money|losses in excess|rosen|pomerantz|levi & korsinsky|bragar|faruqi|glancy|robbins geller|kessler topaz|shares (sold|bought|acquired|purchased) by|(sells|buys|acquires|trims|raises|boosts|lowers|cuts|reduces|increases) (its )?(stock |share )?(position|holdings?|stake) in|has \$[\d.,]+ (million|billion) (stock )?(position|holdings|stake)|form (4|fwp|424b|6-k|8-k)\b/i;
+var JUNK = /law firm|\bLLP\b|class action|opportunity to lead|shareholder alert|investor alert|deadline (alert|reminder)|lost money|losses in excess|rosen|pomerantz|levi & korsinsky|bragar|faruqi|glancy|robbins geller|kessler topaz|shares (sold|bought|acquired|purchased) by|(sells|buys|acquires|trims|raises|boosts|lowers|cuts|reduces|increases) (its )?(stock |share )?(position|holdings?|stake) in|has \$[\d.,]+ (million|billion) (stock )?(position|holdings|stake)|form (4|fwp|424b|6-k|8-k)\b/i;
 var BAD = [
   ['เครดิตหรือการกำกับดูแลบริษัท', /\b((cuts?|lowers?|lowered|downgrade[sd]?|slash(es|ed)?) .{0,40}(credit|debt|bond) rating|(credit|debt|bond) rating (is |was )?(cut|lowered|downgraded)|S&P (cuts?|downgrades?)|scandal|accounting (irregularities|error)|restate(s|ment)|internal controls?|bankruptcy|defaults? on|defaulted|delist\w*)\b/i],
   ['คดีหรือการสอบสวน', /\b(lawsuits?|sued|antitrust|investigat\w+|probe[sd]?|fraud|charged with|indict\w*|fined|penalty|subpoena\w*|testif(y|ies|ied)|smuggling)\b/i],
@@ -162,6 +162,11 @@ var BAD = [
 ];
 function badKind(title) { for (var i = 0; i < BAD.length; i++) if (BAD[i][1].test(title)) return BAD[i][0]; return null; }
 
+// Is the company what the headline is about? Hacks must open with its name: "Hackers breach Microsoft partner" is not Microsoft's trouble.
+function isSubject(title, kind, sym, name) {
+  var t = sym.split(':').pop(), l = title.toLowerCase(), p = [shortName(name).toLowerCase().split(' ')[0], ALSO[t], t.length >= 3 ? t.toLowerCase() : null].filter(Boolean).map(function (x) { return l.indexOf(x); }).filter(function (i) { return i >= 0; });
+  return p.length > 0 && Math.min.apply(null, p) <= (kind.indexOf('สินค้า') === 0 ? 3 : 45);
+}
 function tidyNews(all, sym, name, since) {
   var seen = {}, fund = isFund(name);
   return all.map(function (n) {
@@ -169,12 +174,12 @@ function tidyNews(all, sym, name, since) {
   }).filter(function (n) {
     var key = n.t.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 60);
     if (!key || seen[key] || n.d < since || JUNK.test(n.t) || (!fund && !mentions(n.t, sym, name))) return false; return seen[key] = true;
-  }).map(function (n) { var b = fund ? null : badKind(n.t); if (b) n.bad = b; return n; }).sort(function (a, b) { return b.d - a.d; });
+  }).map(function (n) { var b = fund ? null : badKind(n.t); if (b) { n.bad = b; n.lead = isSubject(n.t, b, sym, name); } return n; }).sort(function (a, b) { return b.d - a.d; });
 }
 
 // Worth a LINE message: two publishers on the same serious subject, or three on any bad subject, within 36 hours.
 function newsAlert(list, now, quiet) {
-  var soft = ['นักวิเคราะห์ลดคำแนะนำ', 'หุ้นร่วง'], by = {}, pubs = {}, rec = list.filter(function (n) { return n.bad && now - n.d < 36 * 36e5; });
+  var soft = ['นักวิเคราะห์ลดคำแนะนำ', 'หุ้นร่วง'], by = {}, pubs = {}, rec = list.filter(function (n) { return n.bad && n.lead && now - n.d < 36 * 36e5; });
   rec.forEach(function (n) { (by[n.bad] = by[n.bad] || {})[n.s] = 1; pubs[n.s] = 1; });
   var kinds = Object.keys(by).sort(function (a, b) { return (soft.indexOf(a) >= 0) - (soft.indexOf(b) >= 0) || Object.keys(by[b]).length - Object.keys(by[a]).length; });
   var hit = kinds.filter(function (k) { return soft.indexOf(k) < 0 && Object.keys(by[k]).length >= 2; })[0] || (Object.keys(pubs).length >= 3 ? kinds[0] : null);

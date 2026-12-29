@@ -46,6 +46,8 @@ t('news: junk out, bad flagged, publishers counted', () => {
   const n = ctx.tidyNews(raw, 'NASDAQ:GOOGL', 'Alphabet Inc Class A', now - 14 * 864e5); assert.equal(n.length, 4, JSON.stringify(n)); assert.equal(n.filter(x => x.bad).length, 3);
   const a = ctx.newsAlert(n, now, {}); assert.equal(a.kind, 'คดีหรือการสอบสวน'); assert.equal(a.items.length, 2);
   assert.equal(ctx.newsAlert(n, now, { [a.kind]: now + 1 }), null); assert.equal(ctx.newsAlert(n.slice(0, 1), now, {}), null);
+  const ms = ctx.tidyNews(['Hackers breach Microsoft Cloud partner - A News', 'Attackers used stolen credentials to search Microsoft 365 - B News', 'Recap: Microsoft 365 spoofing and Redis hack - C News'].map(x => mk(x)), 'MSFT', 'Microsoft Corp', 0); assert.equal(ms.length, 3); assert.equal(ctx.newsAlert(ms, now, {}), null);
+  const go = ctx.tidyNews(['Google says hacker stole Gemini code - Reuters', 'Alphabet discloses breach - CNBC'].map(x => mk(x)), 'GOOGL', 'Alphabet Inc Class A', 0); assert(ctx.newsAlert(go, now, {}));
   assert.equal(ctx.badKind('Realty Income raises dividend again'), null); assert.equal(ctx.badKind('Royal Bank CFO steps down'), 'ผู้บริหารออก'); assert(ctx.badKind('Nvidia cuts full-year guidance'));
   for (const x of ["S&P cuts Nvidia's credit rating", 'Nvidia Credit Rating Cut as Huang Reveals Emergency Plan', "Nvidia stock plunge: How the scandal unfolded"]) assert.equal(ctx.badKind(x), 'เครดิตหรือการกำกับดูแลบริษัท', x);
   assert(ctx.badKind('Google Says Attacker Copied Code')); assert.equal(ctx.badKind('Microsoft CEO Warns of Growing Global AI Risks'), null); assert.equal(ctx.badKind('Why Alphabet by default wins search'), null);
