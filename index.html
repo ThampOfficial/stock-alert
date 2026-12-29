@@ -137,7 +137,7 @@ async function detail() {
   const q = seq, sym = cur; let d; try { d = await api('detail', { symbol: sym }); } catch (e) { if (q === seq && $('#det')) $('#det').innerHTML = `<p class="m">${esc(e.message)}</p>`; return; }
   if (q !== seq || !$('#det')) return;
   const day = t => new Date(t).toLocaleDateString('th-TH-u-ca-gregory', { day: 'numeric', month: 'short' });
-  $('#det').innerHTML = chart(d) + `<h2>ข่าวล่าสุด</h2>${d.news === null ? '<p class="m">ดึงข่าวไม่ได้ในตอนนี้</p>' : d.news.length ? `<div class="box">${d.news.filter(n => /^https:/.test(n.u)).map(n => `<div class="li"><a target="_blank" rel="noopener" href="${esc(n.u)}">${esc(n.t)}</a><div class="cap">${esc(day(n.d))}</div></div>`).join('')}</div>` : '<p class="m">ไม่มีข่าวใน 14 วันที่ผ่านมา</p>'}`;
+  $('#det').innerHTML = chart(d) + `<h2>ข่าวล่าสุด</h2>${d.news === null ? '<p class="m">ดึงข่าวไม่ได้ในตอนนี้</p>' : d.news.length ? `<div class="box">${d.news.filter(n => /^https:/.test(n.u)).map(n => `<div class="li"><a target="_blank" rel="noopener" href="${esc(n.u)}">${esc(n.t)}</a><div class="cap">${esc(day(n.d))}</div></div>`).join('')}</div>` : '<p class="m">ไม่พบข่าวล่าสุด</p>'}`;
   const f = d.fin; if (f) $('#fin').innerHTML = (f.rec ? `<p>ซื้อ ${esc(f.rec.buy)} · ถือ ${esc(f.rec.hold)} · ขาย ${esc(f.rec.sell)} <span class="cap">(${esc(f.rec.period)})</span></p>` : '') + (f.earnings ? `<p>ประกาศงบถัดไป ${esc(f.earnings)}</p>` : '');
 }
 document.addEventListener('click', e => {

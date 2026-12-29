@@ -103,10 +103,10 @@ function walletHoldings(priv, d) {
   return out;
 }
 
-// Company name as a phrase; the ticker as well for funds, where it is what headlines use.
+// Company name as a phrase; for funds the ticker, which is what headlines use.
 function newsQuery(sym, name) {
   var t = sym.split(':').pop(), n = name.replace(/["()]/g, ' ').replace(/[\s,]+(Inc|Corp|Corporation|Ltd|Limited|Co|Company|Plc|Trust Units|Class [A-Z])\.?(?=\s|$)/gi, '').replace(/\s+/g, ' ').trim();
-  return (t.length >= 3 && /ETF|Fund|Portfolio|Index/i.test(name) ? '("' + t + '" OR "' + n + '")' : '"' + n + '" (stock OR shares)') + ' when:14d';
+  return /ETF|Fund|Portfolio|Index|iShares|Vanguard/i.test(name) ? t + ' ETF when:30d' : '"' + n + '" (stock OR shares) when:14d';
 }
 
 function validSymbol(s) { return /^((TSE|CVE|NASDAQ|NYSE|NYSEARCA|BATS):)?[A-Z0-9][A-Z0-9.\-]{0,11}$/.test(s); }
