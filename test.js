@@ -4,8 +4,7 @@ const ctx = { console }; vm.createContext(ctx); vm.runInContext(fs.readFileSync(
 const { evalSignals, rsiSeries, smaSeries, mergeLive, isFresh, marketWindow, sideOf, walletHoldings, validSymbol, cleanText, newCodes } = ctx;
 const eq = (a, b, m) => assert.deepStrictEqual(JSON.parse(JSON.stringify(a)), b, m);
 let n = 0; const t = (name, f) => { f(); n++; console.log('ok', name); };
-const flat = (k, v) => Array(k).fill(v), wave = (k, v) => Array.from({ length: k }, (_, i) => v + (i % 2 ? .3 : -.3));
-
+const wave = (k, v) => Array.from({ length: k }, (_, i) => v + (i % 2 ? .3 : -.3)), vote = (e, id) => e.checks.find(c => c.id === id).vote, line = (k, a, b) => Array.from({ length: k }, (_, i) => a + (b - a) * i / (k - 1) + (i % 2 ? .2 : -.2));
 t('RSI matches the published Wilder example', () => {   // StockCharts worksheet: first RSI 70.53, then 66.32
   const c = [44.3389, 44.0902, 44.1497, 43.6124, 44.3278, 44.8264, 45.0955, 45.4245, 45.8433, 46.0826, 45.8931, 46.0328, 45.6140, 46.2820, 46.2820, 46.0028];
   const r = rsiSeries(c); assert(Math.abs(r[14] - 70.53) < .05, r[14]); assert(Math.abs(r[15] - 66.32) < .05, r[15]);
@@ -13,18 +12,16 @@ t('RSI matches the published Wilder example', () => {   // StockCharts worksheet
 t('SMA', () => eq(smaSeries([1, 2, 3, 4], 2), [null, 1.5, 2.5, 3.5]));
 t('under 200 days gives no signal', () => { const e = evalSignals(wave(150, 10), {}, []); assert.equal(e.status, 'short'); eq(e.active, []); });
 t('split-like jump gives no signal', () => assert.equal(evalSignals([...wave(250, 100), ...wave(10, 50)], {}, []).status, 'jump'));
-const up = Array.from({ length: 260 }, (_, i) => 100 + i * .3 + (i % 2 ? .4 : -.4));
-t('dip to the line from above = buy', () => {
-  const c = up.slice(), ma = smaSeries(c, 200).pop(); for (let i = 0, p = c[259]; i < 8; i++) { p = p + (ma * 1.012 - p) * .45; c.push(p); }
-  const e = evalSignals(c, {}, []); assert(e.active.includes('B_MA'), JSON.stringify(e));
+t('MACD and EMA', () => { const e = ctx.emaSeries([1, 2, 3, 4, 5], 3); eq(e, [null, null, 2, 3, 4]); const m = ctx.macdSeries(line(100, 50, 100)); assert(m.macd[99] > 0 && m.signal[99] !== null && m.signal[32] === null && m.signal[33] !== null); });
+t('dip in an uptrend = buy', () => { const c = [...line(300, 60, 140), ...line(12, 137, 116)]; const e = evalSignals(c, {}, []); assert(vote(e, 'rsi') === 1 && vote(e, 'high') === 1 && vote(e, 'trend') === 1, JSON.stringify(e)); eq(e.active, ['BUY']); });
+t('long fall below both lines = sell side counts, one indicator is not enough', () => { const e = evalSignals(line(320, 140, 80), {}, []); assert(vote(e, 'ma200') === -1 && vote(e, 'trend') === -1); eq(evalSignals(wave(260, 100), {}, []).active, []); });
+t('run-up far above the line = sell', () => { const e = evalSignals([...wave(240, 100), ...line(30, 101, 175)], {}, []); assert(vote(e, 'rsi') === -1 && vote(e, 'ma200') === -1, JSON.stringify(e)); assert(e.sell >= 2); });
+t('rising up through the line is not a dip', () => { const c = [...wave(230, 100), ...Array.from({ length: 30 }, (_, i) => 80 + i * .7)]; assert.notEqual(vote(evalSignals(c, {}, []), 'ma200'), 1); });
+t('a side stays on until two indicators drop out', () => {
+  const c = [...line(300, 60, 140), ...line(12, 137, 116)], k = evalSignals(c, {}, []).buy; assert(k >= 3);
+  eq(evalSignals(c, { need: k + 1 }, []).active, []); eq(evalSignals(c, { need: k + 1 }, ['BUY']).active, ['BUY']); eq(evalSignals(c, { need: k + 2 }, ['BUY']).active, []);
 });
-t('rising up through the line is not a dip', () => { const c = [...wave(230, 100), ...Array.from({ length: 30 }, (_, i) => 80 + i * .7)]; const e = evalSignals(c, {}, []); assert(!e.active.includes('B_MA'), JSON.stringify(e)); });
-t('below the line = sell; with low RSI = mixed', () => { const c = [...up, ...Array.from({ length: 15 }, (_, i) => 175 - i * 5)]; const e = evalSignals(c, {}, []); assert(e.active.includes('S_MA') && e.active.includes('B_RSI')); assert.equal(sideOf(e.active), 'mix'); });
-t('hot and far above = sell', () => { const c = [...wave(230, 100), ...Array.from({ length: 30 }, (_, i) => 101 + i * 2)]; eq(evalSignals(c, {}, []).active, ['S_HOT']); });
-t('wobble on the line stays on until clearly above', () => {
-  const at = f => { const c = wave(260, 100); c.push(100 * f); return c; };
-  assert(evalSignals(at(.995), {}, []).active.includes('S_MA')); assert(evalSignals(at(1.004), {}, ['S_MA']).active.includes('S_MA')); assert(!evalSignals(at(1.004), {}, []).active.includes('S_MA')); assert(!evalSignals(at(1.02), {}, ['S_MA']).active.includes('S_MA'));
-});
+t('sides and settings limits', () => { assert.equal(sideOf(['BUY', 'SELL']), 'mix'); assert.equal(sideOf([]), 'none'); eq(ctx.cleanParams({ need: '1', dip: 'x', ext: 999 }), { need: 3, ext: 150 }); });
 t('live price replaces or adds today only', () => { eq(mergeLive([['2026-12-28', 5]], { price: 6, date: '2026-12-29' }), [['2026-12-28', 5], ['2026-12-29', 6]]); eq(mergeLive([['2026-12-28', 5]], { price: 6, date: '2026-12-28' }), [['2026-12-28', 6]]); eq(mergeLive([['2026-12-28', 5]], { price: 6, date: '2026-12-24' }), [['2026-12-28', 5]]); });
 t('stale prices never alert', () => { assert(isFresh('2026-12-29 14:45', '2026-12-29 15:11')); assert(!isFresh('2026-12-28 16:00', '2026-12-29 10:00')); assert(!isFresh('2026-12-29 10:00', '2026-12-29 13:00')); assert(!isFresh('', '2026-12-29 13:00')); });
 t('market window', () => { assert(marketWindow(2, '10:00')); assert(!marketWindow(6, '10:00')); assert(!marketWindow(2, '08:00')); });
@@ -54,7 +51,7 @@ const world = (closes) => {
   ctx.tab_ = () => ({ getRange: () => ({ setValue: v => { w.state = JSON.parse(v); } }), appendRow: r => w.log.push(r) });
   w.closes = closes; return w;
 };
-const lo = [...wave(260, 100), 97], hi = [...wave(260, 100), 103];
+const lo = [...line(300, 60, 140), ...line(12, 137, 116)], hi = wave(312, 100);
 t('same signal is sent once, and again after it clears', () => { const w = world(lo); ctx.check_(); ctx.check_(); ctx.check_(); assert.equal(w.sent.length, 1); w.closes = hi; ctx.check_(); assert.equal(w.sent.length, 1); w.closes = lo; ctx.check_(); assert.equal(w.sent.length, 2); assert.equal(w.log.length, 2); });
 t('LINE failure is retried next hour, not lost', () => { const w = world(lo); w.fail = true; assert.throws(() => ctx.check_()); assert.equal(w.state.length, 0); w.fail = false; ctx.check_(); assert.equal(w.sent.length, 1); });
 t('old price or no LINE sends nothing', () => { let w = world(lo); w.time = '2026-12-28 16:00'; ctx.check_(); assert.equal(w.sent.length, 0); w = world(lo); w.ready = false; ctx.check_(); assert.equal(w.sent.length, 0); eq(w.state, []); });

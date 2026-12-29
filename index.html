@@ -33,10 +33,7 @@ button,input,select{font:inherit;color:inherit}button{cursor:pointer;touch-actio
 .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .tag{display:inline-block;border-radius:6px;padding:1px 8px;font-size:14px;font-weight:600;white-space:nowrap}
 .buy{color:var(--buy);background:var(--buybg)}.sell{color:var(--sell);background:var(--sellbg)}.mix{color:var(--mix);background:var(--mixbg)}.none{color:var(--mute);background:var(--bg)}
-.why{margin:8px 0 0;padding:0;list-style:none;font-size:15px}
-/* ruler: where the price sits against its 200-day line */
-.rule{position:relative;height:24px;margin-top:12px}.rule i{position:absolute;top:9px;height:6px;border-radius:3px}
-.rule b{position:absolute;top:2px;width:2px;height:20px;background:var(--ink)}.rule u{position:absolute;top:4px;width:16px;height:16px;margin-left:-8px;border-radius:50%;background:var(--ink);border:3px solid var(--card)}
+.vt{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;margin-top:12px}.vt span{border-radius:6px;padding:4px 0;text-align:center;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden}
 .cap{font-size:13px;color:var(--mute)}
 nav{position:fixed;inset:auto 0 0;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
 nav div{max-width:640px;margin:auto;display:flex}nav button{flex:1;border:0;background:none;min-height:56px;color:var(--mute);font-size:15px}nav button[aria-current]{color:var(--acc);font-weight:600}
@@ -59,7 +56,7 @@ const $ = s => document.querySelector(s), app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const ls = { get(k) { try { return localStorage.getItem('sa_' + k); } catch { return null; } }, set(k, v) { try { v === null ? localStorage.removeItem('sa_' + k) : localStorage.setItem('sa_' + k, v); } catch { } } };
 let key = ls.get('key'), S = null, W = null, view = 'list', cur = null, seq = 0, err = '', cfgR = { bad: {}, notes: {} };
-try { S = JSON.parse(ls.get('state')); } catch { }
+try { S = JSON.parse(ls.get('state')); if (S.stocks.some(x => !x.checks)) S = null; } catch { S = null; }
 const SIDE = { buy: 'น่าช้อน', sell: 'น่าพิจารณาขาย', mix: 'สัญญาณขัดกัน', none: 'ยังไม่มีสัญญาณ' };
 const nf = (v, d = 2) => v == null || !isFinite(v) ? '–' : Number(v).toLocaleString('en-CA', { minimumFractionDigits: d, maximumFractionDigits: d });
 const sg = (v, d = 1) => v == null ? '–' : (v >= 0 ? '+' : '−') + nf(Math.abs(v), d) + '%';
@@ -76,15 +73,13 @@ function put(s) { S = s; err = ''; ls.set('state', JSON.stringify(s)); }
 async function busy(btn, f) { const t = btn && btn.textContent; if (btn) { btn.disabled = true; btn.textContent = 'รอสักครู่…'; } try { return await f(); } catch (e) { say(e.message); } finally { if (btn && btn.isConnected) { btn.disabled = false; btn.textContent = t; } } }
 async function refresh(btn) { await busy(btn, async () => { try { put(await api('state')); } catch (e) { err = e.message; if (!btn && S) { if (view === 'list') draw(); return; } if (view === 'list') draw(); throw e; } if (view === 'list' || view === 'log') draw(); }); }
 
-function ruler(x) {
-  if (x.dist == null) return '';
-  const lo = -30, hi = Math.max(45, x.params.ext + 15), at = v => Math.max(1, Math.min(99, (v - lo) / (hi - lo) * 100)), z = (a, b, c) => `<i style="left:${at(a)}%;width:${at(b) - at(a)}%;background:var(--${c})"></i>`;
-  return `<div class="rule" role="img" aria-label="ราคาอยู่ ${sg(x.dist)} จากเส้น 200 วัน">${z(lo, 0, 'sellbg')}${z(0, x.params.near, 'buy')}${z(x.params.near, x.params.ext, 'line')}${z(x.params.ext, hi, 'sellbg')}<b style="left:${at(0)}%"></b><u style="left:${at(x.dist)}%"></u></div><div class="row cap"><span>เส้น 200 วัน ${sg(x.dist)}</span><span>RSI ${nf(x.rsi, 0)}</span></div>`;
-}
+const SH = { rsi: 'RSI', boll: 'BB', macd: 'MACD', trend: '50/200', ma200: '200 d', high: '52 wk' }, VC = v => v > 0 ? 'buy' : v < 0 ? 'sell' : 'none', VT = v => v > 0 ? 'ช้อน' : v < 0 ? 'ขาย' : 'เฉยๆ';
+const votes = x => `<div class="vt" role="img" aria-label="ช้อน ${x.buy} ขาย ${x.sell} จาก 6 ตัวชี้วัด">${x.checks.map(c => `<span class="${VC(c.vote)}">${SH[c.id]}</span>`).join('')}</div>`;
+const score = x => `ช้อน ${x.buy} · ขาย ${x.sell}`;
+const table = x => `<h2>6 ตัวชี้วัด</h2><div class="box">${x.checks.map(c => `<div class="li row"><div><div>${esc(c.name)}</div><div class="cap">${esc(c.text)}</div></div><span class="tag ${VC(c.vote)}">${VT(c.vote)}</span></div>`).join('')}</div><p class="cap" style="margin-top:8px">เตือนเมื่อฝั่งเดียวกันตรงกันอย่างน้อย ${x.need} ตัว</p>`;
 const STAT = { none: 'ยังไม่ได้ราคา กดอัปเดตอีกครั้งในอีกสักครู่', short: 'ข้อมูลไม่พอ ต้องมีราคาอย่างน้อย 200 วันทำการ', jump: 'ราคากระโดดผิดปกติ อาจมีการแตกหุ้น หยุดเตือนไว้ก่อน' };
 const tag = s => `<span class="tag ${esc(s)}">${SIDE[s] || ''}</span>`;
 const pl = x => x.cost && x.price ? `เทียบทุน ${sg((x.price / x.cost - 1) * 100)}` : '';
-const why = r => r.length ? `<ul class="why">${r.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : '';
 
 const V = {
   login: () => `<h1>Stock Alert</h1><p class="m">ใส่รหัสแอพครั้งแรกครั้งเดียว รหัสอยู่ในแท็บ “APP KEY” ของ Google Sheet ชื่อ Stock Alert</p><form data-f="login"><label>รหัสแอพ<input name="k" type="password" autocomplete="current-password" required></label><p></p><button class="b p w">เปิดแอพ</button></form>`,
@@ -96,7 +91,7 @@ const V = {
     ${S.set.LINE_TOKEN && S.set.LINE_TO ? '' : `<div class="box"><p>ยังไม่ได้ต่อ LINE จึงยังไม่ส่งเตือน</p><button class="b" data-go="set">ต่อ LINE</button></div>`}
     ${L.map(x => `<button class="s" data-sym="${esc(x.symbol)}"><div class="row"><span class="sym">${esc(short(x.symbol))}</span><span class="px">${nf(x.price)} <span class="m">${esc(x.ccy)}</span></span></div>
       <div class="row m"><span class="nm">${esc(x.name)}</span><span style="white-space:nowrap">${x.change == null ? '' : 'วันนี้ ' + sg(x.change)}</span></div>
-      ${x.status === 'ok' ? `<div class="row" style="margin-top:8px">${tag(x.side)}<span class="m">${pl(x)}</span></div>${why(x.reasons)}${ruler(x)}` : `<p class="m" style="margin:8px 0 0">${STAT[x.status]}</p>`}
+      ${x.status === 'ok' ? `<div class="row" style="margin-top:8px">${tag(x.side)}<span class="m">${score(x)}</span></div>${votes(x)}${pl(x) && `<div class="cap" style="margin-top:8px">${pl(x)}</div>`}` : `<p class="m" style="margin:8px 0 0">${STAT[x.status]}</p>`}
       ${x.fresh ? '' : `<div class="cap">ราคาล่าสุด ${esc(x.time || 'ไม่มี')}</div>`}</button>`).join('') || '<div class="box"><p>ยังไม่มีหุ้นใน shortlist</p><p class="m">เลือกจาก Wallet หรือพิมพ์สัญลักษณ์ของหุ้นที่เล็งไว้</p></div>'}
     <p></p><button class="b p w" data-go="add">เพิ่มหุ้น</button><p class="cap" style="margin-top:14px">สัญญาณมาจากกฎกราฟ ไม่ใช่คำแนะนำการลงทุน และอาจผิดได้</p>`;
   },
@@ -111,10 +106,10 @@ const V = {
     <p></p><button class="b w" data-a="test">ส่งข้อความทดสอบเข้า LINE</button><div id="tst" role="status"></div><p></p><button class="b d w" data-a="out">ออกจากระบบในเครื่องนี้</button>`; },
   one: () => { const x = S.stocks.find(s => s.symbol === cur); if (!x) { view = 'list'; return V.list(); } const p = x.params, t = short(x.symbol), ca = /^(TSE|CVE):/.test(x.symbol), y = t.replace(/\./g, '-') + (/^TSE/.test(x.symbol) ? '.TO' : /^CVE/.test(x.symbol) ? '.V' : '');
     const inp = (n, l, v) => `<label>${l}<input name="${n}" type="number" inputmode="decimal" step="any" value="${v ?? ''}"></label>`;
-    return `<button class="back" data-go="list">‹ Shortlist</button><div class="row"><h1>${esc(t)}</h1><span class="px">${nf(x.price)} <span class="m">${esc(x.ccy)}</span></span></div><p class="m">${esc(x.name)} ${pl(x) && '· ' + pl(x)}</p>${x.status === 'ok' ? tag(x.side) + why(x.reasons) + ruler(x) : `<p>${STAT[x.status]}</p>`}
+    return `<button class="back" data-go="list">‹ Shortlist</button><div class="row"><h1>${esc(t)}</h1><span class="px">${nf(x.price)} <span class="m">${esc(x.ccy)}</span></span></div><p class="m">${esc(x.name)} ${pl(x) && '· ' + pl(x)}</p>${x.status === 'ok' ? tag(x.side) + ` <span class="m">${score(x)} จาก 6 ตัว</span>` + table(x) : `<p>${STAT[x.status]}</p>`}
     <div id="det"><p class="m" style="margin-top:16px">กำลังโหลดกราฟและข่าว…</p></div>
     <h2>นักวิเคราะห์ งบ ปันผล</h2><div id="fin"></div><div class="links"><a target="_blank" rel="noopener" href="https://finance.yahoo.com/quote/${esc(y)}/analysis/">ความเห็นนักวิเคราะห์</a><a target="_blank" rel="noopener" href="https://finance.yahoo.com/quote/${esc(y)}/">วันประกาศงบและปันผล</a>${ca ? `<a target="_blank" rel="noopener" href="https://money.tmx.com/en/quote/${esc(t)}">TMX Money</a>` : ''}</div>
-    <h2>เกณฑ์ของตัวนี้</h2><form data-f="edit"><div class="two">${inp('buyRsi', 'ช้อนเมื่อ RSI ต่ำกว่า', p.buyRsi)}${inp('near', 'ช้อนเมื่อห่างเส้นไม่เกิน %', p.near)}${inp('sellRsi', 'ขายเมื่อ RSI เกิน', p.sellRsi)}${inp('ext', 'และเหนือเส้นเกิน %', p.ext)}</div>${inp('cost', 'ต้นทุนต่อหุ้น (ไม่ใส่ก็ได้)', x.cost)}<p></p><button class="b p w">บันทึกเกณฑ์</button></form><p></p><button class="b d w" data-a="rm">ลบออกจาก shortlist</button>`; }
+    <h2>เกณฑ์ของตัวนี้</h2><form data-f="edit"><label>เตือนเมื่อตรงกันกี่ตัว<select name="need">${[[3, '3 ตัว (ปกติ)'], [4, '4 ตัว (เตือนน้อยลง)'], [5, '5 ตัว (แทบไม่เตือน)']].map(o => `<option value="${o[0]}"${o[0] === p.need ? ' selected' : ''}>${o[1]}</option>`).join('')}</select></label><div class="two">${inp('buyRsi', 'RSI ช้อนเมื่อต่ำกว่า', p.buyRsi)}${inp('sellRsi', 'RSI ขายเมื่อเกิน', p.sellRsi)}${inp('near', 'ใกล้เส้น 200 วัน ไม่เกิน %', p.near)}${inp('ext', 'เหนือเส้น 200 วัน เกิน %', p.ext)}${inp('dip', 'ย่อจากจุดสูงสุด เกิน %', p.dip)}</div>${inp('cost', 'ต้นทุนต่อหุ้น (ไม่ใส่ก็ได้)', x.cost)}<p></p><button class="b p w">บันทึกเกณฑ์</button></form><p></p><button class="b d w" data-a="rm">ลบออกจาก shortlist</button>`; }
 };
 function draw() { const v = key ? view : 'login'; app.innerHTML = V[v](); $('#nav').hidden = !key; document.querySelectorAll('nav button').forEach(b => { const on = b.dataset.go === (v === 'one' || v === 'add' ? 'list' : v); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); }); }
 function go(v) { view = v; cfgR = { bad: {}, notes: {} }; seq++; draw(); scrollTo(0, 0); if (v === 'add') wal(); if (v === 'one') detail(); }

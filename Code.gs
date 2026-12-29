@@ -5,7 +5,7 @@
  * Run setup() once, then deploy as a web app. Signals are fixed chart rules, not investment advice.
  */
 var TZ = 'America/New_York';
-var DEF = { buyRsi: 30, sellRsi: 70, near: 2, ext: 25 };
+var DEF = { need: 3, buyRsi: 35, sellRsi: 70, near: 2, ext: 25, dip: 15 };
 var T_LIST = 'Shortlist', T_LOG = 'Alerts', T_HIST = '_hist', T_LIVE = '_live', T_CACHE = '_cache', T_KEY = 'APP KEY';
 var APP_URL = 'https://thampofficial.github.io/stock-alert/';
 var SECRETS = ['WALLET_URL', 'WALLET_KEY', 'LINE_TOKEN', 'LINE_TO', 'FINNHUB_KEY'];
@@ -47,33 +47,61 @@ function mergeHist(a, b) {               // b wins on the same day
   return Object.keys(m).sort().map(function (d) { return [d, m[d]]; });
 }
 
-/**
- * Codes: B_RSI, B_MA (dip towards the 200-day line from above), S_MA (below the line), S_HOT (overbought and far above).
- * prev = codes already on. A code that is on needs a wider move to switch off, so a price wobbling on the line does not alert every hour.
- */
-function evalSignals(closes, params, prev) {
-  var p = Object.assign({}, DEF, params || {}), on = function (c) { return (prev || []).indexOf(c) >= 0; };
-  var n = closes.length, price = n ? closes[n - 1] : null;
-  if (n < 200) return { status: 'short', price: price, days: n, active: [], reasons: {} };
-  for (var i = n - 214 > 1 ? n - 214 : 1; i < n; i++) {
-    var r = closes[i] / closes[i - 1]; if (r > 1.8 || r < 0.55) return { status: 'jump', price: price, days: n, active: [], reasons: {} };
-  }
-  var ma = smaSeries(closes, 200), rs = rsiSeries(closes), m = ma[n - 1], rsi = rs[n - 1], dist = (price / m - 1) * 100;
-  var below = 0; for (i = n - 1; i >= 0 && ma[i] !== null && closes[i] < ma[i]; i--) below++;
-  var wasHigh = false; for (i = Math.max(0, n - 61); i < n; i++) if (ma[i] !== null && (closes[i] / ma[i] - 1) * 100 > p.near + 3) wasHigh = true;
-  var a = [], why = {};
-  if (rsi < p.buyRsi + (on('B_RSI') ? 5 : 0)) { a.push('B_RSI'); why.B_RSI = 'RSI ' + rsi.toFixed(0) + ' ต่ำ (เกณฑ์ ' + p.buyRsi + ')'; }
-  if (dist >= 0 && dist <= p.near + (on('B_MA') ? 2 : 0) && (wasHigh || on('B_MA'))) { a.push('B_MA'); why.B_MA = 'ย่อลงมาใกล้เส้น 200 วัน (เหนือเส้น ' + dist.toFixed(1) + '%)'; }
-  if (dist < (on('S_MA') ? 1 : 0)) { a.push('S_MA'); why.S_MA = dist < 0 ? 'ต่ำกว่าเส้น 200 วัน ' + Math.abs(dist).toFixed(1) + '% (' + below + ' วันทำการ)' : 'เพิ่งกลับมาแตะเส้น 200 วัน'; }
-  if (rsi > p.sellRsi - (on('S_HOT') ? 5 : 0) && dist > p.ext - (on('S_HOT') ? 3 : 0)) { a.push('S_HOT'); why.S_HOT = 'RSI ' + rsi.toFixed(0) + ' สูง และเหนือเส้น 200 วัน ' + dist.toFixed(0) + '%'; }
-  return { status: 'ok', price: price, days: n, rsi: rsi, ma: m, dist: dist, below: below, active: a, reasons: why };
+function emaSeries(c, n) {               // starts from a simple average of the first n values
+  var out = [], k = 2 / (n + 1), e = 0;
+  for (var i = 0; i < c.length; i++) { if (i < n) { e += c[i] / n; out.push(i === n - 1 ? e : null); } else { e = c[i] * k + e * (1 - k); out.push(e); } }
+  return out;
+}
+function macdSeries(c) {                 // 12/26/9 -> {macd, signal}
+  var a = emaSeries(c, 12), b = emaSeries(c, 26), m = c.map(function (x, i) { return b[i] === null ? null : a[i] - b[i]; });
+  var sg = emaSeries(m.slice(25), 9); return { macd: m, signal: m.map(function (x, i) { return i < 25 ? null : sg[i - 25]; }) };
 }
 
-function sideOf(codes) {
-  var b = codes.some(function (c) { return c[0] === 'B'; }), s = codes.some(function (c) { return c[0] === 'S'; });
-  return b && s ? 'mix' : b ? 'buy' : s ? 'sell' : 'none';
+/**
+ * At 2 the big-trend vote alone keeps a side on for months, so 3 is the lowest p.need allowed.
+ * Six indicators, each votes 1 (dip), -1 (sell) or 0. A side switches on when p.need of them agree, and off again
+ * only when it falls to need - 2, so one indicator wobbling does not alert every hour. prev = sides already on ('BUY', 'SELL').
+ */
+function evalSignals(closes, params, prev) {
+  var p = Object.assign({}, DEF, params || {}), n = closes.length, price = n ? closes[n - 1] : null;
+  var none = function (st) { return { status: st, price: price, days: n, active: [], checks: [], buy: 0, sell: 0, need: p.need }; };
+  if (n < 200) return none('short');
+  for (var i = Math.max(1, n - 251); i < n; i++) { var r = closes[i] / closes[i - 1]; if (r > 1.8 || r < 0.55) return none('jump'); }
+  var L = n - 1, ma = smaSeries(closes, 200), m = ma[L], m50 = smaSeries(closes, 50)[L], rsi = rsiSeries(closes)[L], dist = (price / m - 1) * 100, ck = [];
+  var add = function (id, name, vote, text) { ck.push({ id: id, name: name, vote: vote, text: text }); };
+
+  add('rsi', 'RSI', rsi < p.buyRsi ? 1 : rsi > p.sellRsi ? -1 : 0, rsi.toFixed(0) + (rsi < p.buyRsi ? ' ขายมากเกินไป' : rsi > p.sellRsi ? ' ซื้อมากเกินไป' : ' ปกติ'));
+
+  var w = closes.slice(-20), mid = w.reduce(function (a, b) { return a + b; }, 0) / 20, sd = Math.sqrt(w.reduce(function (a, b) { return a + (b - mid) * (b - mid); }, 0) / 20), lo = mid - 2 * sd, hi = mid + 2 * sd;
+  add('boll', 'Bollinger Bands', sd > 0 && price <= lo ? 1 : sd > 0 && price >= hi ? -1 : 0, sd > 0 && price <= lo ? 'หลุดกรอบล่าง' : sd > 0 && price >= hi ? 'ทะลุกรอบบน' : 'อยู่ในกรอบ ' + lo.toFixed(2) + '–' + hi.toFixed(2));
+
+  var mc = macdSeries(closes), up = 0, dn = 0, above = mc.macd[L] > mc.signal[L];
+  for (i = L; i > L - 5; i--) { var x = mc.macd[i] - mc.signal[i], y = mc.macd[i - 1] - mc.signal[i - 1]; if (x > 0 && y <= 0 && mc.macd[i] < 0) up = 1; if (x < 0 && y >= 0 && mc.macd[i] > 0) dn = 1; }
+  add('macd', 'MACD', up && above ? 1 : dn && !above ? -1 : 0, up && above ? 'เพิ่งตัดขึ้นจากแดนลบ' : dn && !above ? 'เพิ่งตัดลงจากแดนบวก' : above ? 'แรงซื้อนำอยู่' : 'แรงขายนำอยู่');
+
+  add('trend', 'เส้น 50 กับ 200 วัน', m50 > m ? 1 : -1, m50 > m ? 'แนวโน้มใหญ่ขาขึ้น' : 'แนวโน้มใหญ่ขาลง');
+
+  var wasHigh = false; for (i = Math.max(0, n - 61); i < n; i++) if (ma[i] !== null && (closes[i] / ma[i] - 1) * 100 > p.near + 3) wasHigh = true;
+  var dv = dist < 0 ? -1 : dist <= p.near && wasHigh ? 1 : dist > p.ext ? -1 : 0;
+  add('ma200', 'ราคากับเส้น 200 วัน', dv, dv === 1 ? 'ย่อลงมาใกล้เส้น (เหนือเส้น ' + dist.toFixed(1) + '%)' : dist < 0 ? 'ต่ำกว่าเส้น ' + Math.abs(dist).toFixed(1) + '%' : 'เหนือเส้น ' + dist.toFixed(1) + '%' + (dv ? ' ไกลมาก' : ''));
+
+  var top = Math.max.apply(null, closes.slice(-252)), dd = (1 - price / top) * 100;
+  add('high', 'จุดสูงสุด 52 สัปดาห์', dd >= p.dip ? 1 : 0, dd < 0.05 ? 'อยู่ที่จุดสูงสุด' : 'ต่ำกว่าจุดสูงสุด ' + dd.toFixed(1) + '%');
+
+  var buy = ck.filter(function (c) { return c.vote > 0; }).length, sell = ck.filter(function (c) { return c.vote < 0; }).length, a = [];
+  var on = function (side, k) { return k >= ((prev || []).indexOf(side) >= 0 ? p.need - 1 : p.need); };
+  if (on('BUY', buy)) a.push('BUY'); if (on('SELL', sell)) a.push('SELL');
+  return { status: 'ok', price: price, days: n, rsi: rsi, ma: m, dist: dist, active: a, checks: ck, buy: buy, sell: sell, need: p.need };
 }
+
+function sideOf(a) { return a.length > 1 ? 'mix' : a[0] === 'BUY' ? 'buy' : a[0] === 'SELL' ? 'sell' : 'none'; }
+function scoreOf(e) { return e.active.map(function (a) { return (a === 'BUY' ? 'ช้อน ' + e.buy : 'ขาย ' + e.sell) + ' จาก 6 ตัว'; }).join(', '); }
 function newCodes(active, prev) { return active.filter(function (c) { return (prev || []).indexOf(c) < 0; }); }
+// The indicators behind the sides that are on, as lines for LINE and the alert history
+function reasonsOf(e) {
+  var f = function (v) { return e.checks.filter(function (c) { return c.vote === v; }).map(function (c) { return (e.active.length > 1 ? (v > 0 ? 'ช้อน: ' : 'ขาย: ') : '') + c.name + ' ' + c.text; }); };
+  return (e.active.indexOf('BUY') >= 0 ? f(1) : []).concat(e.active.indexOf('SELL') >= 0 ? f(-1) : []);
+}
 
 // live.time = 'yyyy-MM-dd HH:mm' New York, now = same format. Only a price from today, at most 90 minutes old, may alert.
 function isFresh(time, now) {
@@ -85,7 +113,7 @@ function marketWindow(dow, hm) { return dow >= 1 && dow <= 5 && hm >= '09:45' &&
 function buildMessage(items) {
   var icon = { buy: '🟢 น่าช้อน', sell: '🔴 น่าพิจารณาขาย', mix: '🟡 สัญญาณขัดกัน' };
   return items.map(function (x) {
-    return icon[x.side] + '\n' + x.symbol + ' ' + x.name + '\n' + x.price.toFixed(2) + ' ' + x.ccy + (x.pl === null || x.pl === undefined ? '' : ' (เทียบทุน ' + (x.pl >= 0 ? '+' : '') + x.pl.toFixed(1) + '%)') +
+    return icon[x.side] + ' (' + x.score + ')\n' + x.symbol + ' ' + x.name + '\n' + x.price.toFixed(2) + ' ' + x.ccy + (x.pl === null || x.pl === undefined ? '' : ' (เทียบทุน ' + (x.pl >= 0 ? '+' : '') + x.pl.toFixed(1) + '%)') +
       '\n' + x.reasons.map(function (r) { return '• ' + r; }).join('\n');
   }).join('\n\n') + '\n\nราคาอาจช้า 20 นาที และสัญญาณอาจหายไปก่อนตลาดปิด\n' + APP_URL;
 }
@@ -112,8 +140,8 @@ function newsQuery(sym, name) {
 function validSymbol(s) { return /^((TSE|CVE|NASDAQ|NYSE|NYSEARCA|BATS):)?[A-Z0-9][A-Z0-9.\-]{0,11}$/.test(s); }
 function cleanText(s, max) { return String(s === null || s === undefined ? '' : s).replace(/[\u0000-\u001f]/g, ' ').replace(/^[=+\-@\s]+/, '').slice(0, max); }
 function cleanParams(p) {
-  var lim = { buyRsi: [5, 50], sellRsi: [50, 95], near: [0.5, 15], ext: [5, 150] }, o = {};
-  Object.keys(lim).forEach(function (k) { var v = parseFloat((p || {})[k]); if (isFinite(v)) o[k] = Math.min(lim[k][1], Math.max(lim[k][0], v)); });
+  var lim = { need: [3, 5], buyRsi: [5, 50], sellRsi: [50, 95], near: [0.5, 15], ext: [5, 150], dip: [5, 70] }, o = {};
+  Object.keys(lim).forEach(function (k) { var v = parseFloat((p || {})[k]); if (isFinite(v)) o[k] = Math.min(lim[k][1], Math.max(lim[k][0], v)); }); if (o.need) o.need = Math.round(o.need);
   return o;
 }
 function safeEq(a, b) { a = String(a || ''); b = String(b || ''); var r = a.length ^ b.length; for (var i = 0; i < Math.max(a.length, b.length); i++) r |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0); return r === 0; }
@@ -205,7 +233,7 @@ function check_() {
       var e = evalSignals(d.hist.map(function (r) { return r[1]; }), x.params, x.active); if (e.status !== 'ok') return;
       var fresh = newCodes(e.active, x.active);
       if (JSON.stringify(e.active) !== JSON.stringify(x.active)) save.push({ row: x.row, symbol: x.symbol, active: e.active, isNew: fresh.length > 0 });
-      if (fresh.length) items.push({ symbol: x.symbol, name: x.name, ccy: x.ccy, price: e.price, side: sideOf(e.active), pl: x.cost ? (e.price / x.cost - 1) * 100 : null, reasons: e.active.map(function (k) { return e.reasons[k]; }) });
+      if (fresh.length) items.push({ symbol: x.symbol, name: x.name, ccy: x.ccy, price: e.price, side: sideOf(e.active), pl: x.cost ? (e.price / x.cost - 1) * 100 : null, score: scoreOf(e), reasons: reasonsOf(e) });
     });
     var s = tab_(T_LIST), put = function (z) { s.getRange(z.row, 7).setValue(JSON.stringify(z.active)); };
     save.filter(function (z) { return !z.isNew; }).forEach(put);
@@ -288,7 +316,7 @@ function state_() {
     var stocks = st.map(function (x) {
       var d = data[x.symbol], e = evalSignals(d.hist.map(function (r) { return r[1]; }), x.params, x.active);
       return { symbol: x.symbol, name: x.name, ccy: x.ccy, walletName: x.walletName, cost: x.cost, params: Object.assign({}, DEF, x.params), status: d.hist.length ? e.status : 'none', days: e.days, price: e.price, rsi: e.rsi, ma: e.ma, dist: e.dist,
-        side: sideOf(e.active), reasons: e.active.map(function (k) { return e.reasons[k]; }), change: d.live ? d.live.change : null, time: d.live ? d.live.time : (d.hist.length ? d.hist[d.hist.length - 1][0] : null), fresh: !!(d.live && isFresh(d.live.time, now)) };
+        side: sideOf(e.active), checks: e.checks, buy: e.buy, sell: e.sell, need: e.need, change: d.live ? d.live.change : null, time: d.live ? d.live.time : (d.hist.length ? d.hist[d.hist.length - 1][0] : null), fresh: !!(d.live && isFresh(d.live.time, now)) };
     });
     var g = ss_().getSheetByName(T_LOG), n = g ? g.getLastRow() - 1 : 0, from = Math.max(2, n - 98), log = n > 0 ? g.getRange(from, 1, n + 2 - from, 6).getValues().reverse() : [], set = {};
     SECRETS.forEach(function (k) { set[k] = !!props_().getProperty(k); });
@@ -349,7 +377,7 @@ function selfTest() {
     mine.forEach(function (s) { api_({ action: 'add', symbol: s }); });
     Utilities.sleep(4000);
     var s = state_(); console.log('now ' + s.now);
-    s.stocks.filter(function (x) { return t.indexOf(x.symbol) >= 0; }).forEach(function (x) { console.log([x.symbol, x.name, x.ccy, x.status, 'price ' + x.price, 'RSI ' + (x.rsi || 0).toFixed(2), 'MA200 ' + (x.ma || 0).toFixed(2), x.side, x.reasons.join('/'), x.time, 'fresh ' + x.fresh].join(' | ')); });
+    s.stocks.filter(function (x) { return t.indexOf(x.symbol) >= 0; }).forEach(function (x) { console.log([x.symbol, x.name, x.ccy, x.status, 'price ' + x.price, 'RSI ' + (x.rsi || 0).toFixed(2), 'MA200 ' + (x.ma || 0).toFixed(2), x.side, 'buy ' + x.buy + ' sell ' + x.sell, x.checks.map(function (c) { return c.name + ':' + c.vote; }).join(','), x.time, 'fresh ' + x.fresh].join(' | ')); });
     t.forEach(function (y) { var d = api_({ action: 'detail', symbol: y }); console.log(y + ' chart days ' + d.close.length + ', 200-day points ' + d.ma.filter(function (v) { return v !== null; }).length + ', news ' + (d.news ? d.news.map(function (n) { return n.t; }).join(' ## ') : 'failed')); });
     try { api_({ action: 'add', symbol: 'TSE:RY' }); console.log('duplicate NOT refused'); } catch (e) { console.log('duplicate refused: ' + e.message); }
     try { api_({ action: 'lookup', symbol: 'TSE:ZZZZQ' }); console.log('bad symbol NOT refused'); } catch (e) { console.log('bad symbol refused: ' + e.message); }
