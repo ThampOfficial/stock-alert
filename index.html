@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Stock Alert</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Stock Alert">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#eef2f4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#10181d" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:#eef2f4;--card:#fff;--ink:#15232b;--mute:#5a6b75;--line:#d5dde2;--buy:#0a7350;--buybg:#d9f0e6;--sell:#b5322a;--sellbg:#fae1de;--mix:#805500;--mixbg:#fbeccb;--acc:#1c5f8a;--on:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#10181d;--card:#19242b;--ink:#e6edf1;--mute:#9badb8;--line:#2d3c45;--buy:#5fd0a3;--buybg:#143a2d;--sell:#ff978d;--sellbg:#46201d;--mix:#f0c360;--mixbg:#40320f;--acc:#7dbce6;--on:#0d1519}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "IBM Plex Sans Thai",system-ui,sans-serif;font-variant-numeric:tabular-nums;-webkit-text-size-adjust:100%}
+main{max-width:640px;margin:auto;padding:calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 96px)}
+h1{font-size:26px;line-height:1.25;margin:0;font-weight:600}h2{font-size:17px;margin:24px 0 8px;font-weight:600}
+p{margin:0 0 8px}.m{color:var(--mute);font-size:14px}.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+button,input,select{font:inherit;color:inherit}button{cursor:pointer;touch-action:manipulation}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.b{min-height:46px;padding:8px 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-weight:500}
+.b.p{background:var(--acc);border-color:var(--acc);color:var(--on)}.b.d{color:var(--sell)}.b:disabled{opacity:.55}.w{width:100%}
+.back{border:0;background:none;color:var(--acc);padding:10px 12px 10px 0;min-height:44px}
+.s{display:block;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:10px}
+.sym{font-weight:600;font-size:18px}.px{font-weight:600;font-size:18px;white-space:nowrap}
+.nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.tag{display:inline-block;border-radius:6px;padding:1px 8px;font-size:14px;font-weight:600;white-space:nowrap}
+.buy{color:var(--buy);background:var(--buybg)}.sell{color:var(--sell);background:var(--sellbg)}.mix{color:var(--mix);background:var(--mixbg)}.none{color:var(--mute);background:var(--bg)}
+.why{margin:8px 0 0;padding:0;list-style:none;font-size:15px}
+/* ruler: where the price sits against its 200-day line */
+.rule{position:relative;height:24px;margin-top:12px}.rule i{position:absolute;top:9px;height:6px;border-radius:3px}
+.rule b{position:absolute;top:2px;width:2px;height:20px;background:var(--ink)}.rule u{position:absolute;top:4px;width:16px;height:16px;margin-left:-8px;border-radius:50%;background:var(--ink);border:3px solid var(--card)}
+.cap{font-size:13px;color:var(--mute)}
+nav{position:fixed;inset:auto 0 0;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav div{max-width:640px;margin:auto;display:flex}nav button{flex:1;border:0;background:none;min-height:56px;color:var(--mute);font-size:15px}nav button[aria-current]{color:var(--acc);font-weight:600}
+label{display:block;font-size:14px;color:var(--mute);margin-top:12px}input,select{display:block;width:100%;min-height:46px;margin-top:4px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font-size:16px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}.box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:10px}
+.li{padding:12px 0;border-top:1px solid var(--line)}.li:first-child{border-top:0}a{color:var(--acc)}
+svg{display:block;width:100%;height:auto;margin-top:8px}.links{display:flex;flex-wrap:wrap;gap:4px 18px}.links a{padding:8px 0}
+#msg{position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom) + 70px);max-width:608px;margin:auto;background:var(--ink);color:var(--bg);padding:12px 16px;border-radius:12px;z-index:5}
+ol{padding-left:22px;margin:8px 0}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<nav id="nav" hidden><div><button data-go="list">Shortlist</button><button data-go="log">ประวัติเตือน</button><button data-go="set">ตั้งค่า</button></div></nav>
+<div id="msg" role="status" hidden></div>
+<script>
+const API = '__API__';
+const $ = s => document.querySelector(s), app = $('#app');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const ls = { get(k) { try { return localStorage.getItem('sa_' + k); } catch { return null; } }, set(k, v) { try { v === null ? localStorage.removeItem('sa_' + k) : localStorage.setItem('sa_' + k, v); } catch { } } };
+let key = ls.get('key'), S = null, W = null, view = 'list', cur = null, seq = 0, err = '';
+try { S = JSON.parse(ls.get('state')); } catch { }
+const SIDE = { buy: 'น่าช้อน', sell: 'น่าพิจารณาขาย', mix: 'สัญญาณขัดกัน', none: 'ยังไม่มีสัญญาณ' };
+const nf = (v, d = 2) => v == null || !isFinite(v) ? '–' : Number(v).toLocaleString('en-CA', { minimumFractionDigits: d, maximumFractionDigits: d });
+const sg = (v, d = 1) => v == null ? '–' : (v >= 0 ? '+' : '−') + nf(Math.abs(v), d) + '%';
+const short = s => s.replace(/^.*:/, '');
+
+let mt; function say(t) { const m = $('#msg'); m.textContent = t; m.hidden = false; clearTimeout(mt); mt = setTimeout(() => m.hidden = true, 5000); }
+async function api(action, o = {}) {
+  let r; try { r = await (await fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ ...o, action, key }) })).json(); }
+  catch { throw new Error('ต่อระบบไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่'); }
+  if (r.error === 'key') { key = null; ls.set('key', null); ls.set('state', null); S = null; view = 'list'; draw(); throw new Error('รหัสแอพไม่ถูกต้อง'); }
+  if (r.error) throw new Error(r.error); return r;
+}
+function put(s) { S = s; err = ''; ls.set('state', JSON.stringify(s)); }
+async function busy(btn, f) { const t = btn && btn.textContent; if (btn) { btn.disabled = true; btn.textContent = 'รอสักครู่…'; } try { return await f(); } catch (e) { say(e.message); } finally { if (btn && btn.isConnected) { btn.disabled = false; btn.textContent = t; } } }
+async function refresh(btn) { await busy(btn, async () => { try { put(await api('state')); } catch (e) { err = e.message; if (!btn && S) { if (view === 'list') draw(); return; } if (view === 'list') draw(); throw e; } if (view === 'list' || view === 'log') draw(); }); }
+
+function ruler(x) {
+  if (x.dist == null) return '';
+  const lo = -30, hi = Math.max(45, x.params.ext + 15), at = v => Math.max(1, Math.min(99, (v - lo) / (hi - lo) * 100)), z = (a, b, c) => `<i style="left:${at(a)}%;width:${at(b) - at(a)}%;background:var(--${c})"></i>`;
+  return `<div class="rule" role="img" aria-label="ราคาอยู่ ${sg(x.dist)} จากเส้น 200 วัน">${z(lo, 0, 'sellbg')}${z(0, x.params.near, 'buy')}${z(x.params.near, x.params.ext, 'line')}${z(x.params.ext, hi, 'sellbg')}<b style="left:${at(0)}%"></b><u style="left:${at(x.dist)}%"></u></div><div class="row cap"><span>เส้น 200 วัน ${sg(x.dist)}</span><span>RSI ${nf(x.rsi, 0)}</span></div>`;
+}
+const STAT = { none: 'ยังไม่ได้ราคา กดอัปเดตอีกครั้งในอีกสักครู่', short: 'ข้อมูลไม่พอ ต้องมีราคาอย่างน้อย 200 วันทำการ', jump: 'ราคากระโดดผิดปกติ อาจมีการแตกหุ้น หยุดเตือนไว้ก่อน' };
+const tag = s => `<span class="tag ${esc(s)}">${SIDE[s] || ''}</span>`;
+const pl = x => x.cost && x.price ? `เทียบทุน ${sg((x.price / x.cost - 1) * 100)}` : '';
+const why = r => r.length ? `<ul class="why">${r.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : '';
+
+const V = {
+  login: () => `<h1>Stock Alert</h1><p class="m">ใส่รหัสแอพครั้งแรกครั้งเดียว รหัสอยู่ในแท็บ “APP KEY” ของ Google Sheet ชื่อ Stock Alert</p><form data-f="login"><label>รหัสแอพ<input name="k" type="password" autocomplete="current-password" required></label><p></p><button class="b p w">เปิดแอพ</button></form>`,
+  list: () => {
+    if (!S) return `<h1>Shortlist</h1><p class="m">${esc(err) || 'กำลังโหลด…'}</p>${err ? '<button class="b" data-a="refresh">ลองใหม่</button>' : ''}`;
+    const ord = { mix: 0, buy: 1, sell: 2, none: 3 }, L = [...S.stocks].sort((a, b) => ord[a.side] - ord[b.side]), hit = L.filter(x => x.side !== 'none').length;
+    return `<div class="row"><h1>${hit ? `${hit} ตัวมีสัญญาณ` : 'Shortlist'}</h1><button class="b" data-a="refresh">อัปเดต</button></div><p class="m">ข้อมูล ณ ${esc(S.now)} เวลานิวยอร์ก</p>
+    ${err ? `<p class="tag sell" style="white-space:normal">อัปเดตไม่สำเร็จ ตัวเลขนี้เป็นของเดิม: ${esc(err)}</p>` : ''}
+    ${S.set.LINE_TOKEN && S.set.LINE_TO ? '' : `<div class="box"><p>ยังไม่ได้ต่อ LINE จึงยังไม่ส่งเตือน</p><button class="b" data-go="set">ต่อ LINE</button></div>`}
+    ${L.map(x => `<button class="s" data-sym="${esc(x.symbol)}"><div class="row"><span class="sym">${esc(short(x.symbol))}</span><span class="px">${nf(x.price)} <span class="m">${esc(x.ccy)}</span></span></div>
+      <div class="row m"><span class="nm">${esc(x.name)}</span><span style="white-space:nowrap">${x.change == null ? '' : 'วันนี้ ' + sg(x.change)}</span></div>
+      ${x.status === 'ok' ? `<div class="row" style="margin-top:8px">${tag(x.side)}<span class="m">${pl(x)}</span></div>${why(x.reasons)}${ruler(x)}` : `<p class="m" style="margin:8px 0 0">${STAT[x.status]}</p>`}
+      ${x.fresh ? '' : `<div class="cap">ราคาล่าสุด ${esc(x.time || 'ไม่มี')}</div>`}</button>`).join('') || '<div class="box"><p>ยังไม่มีหุ้นใน shortlist</p><p class="m">เลือกจาก Wallet หรือพิมพ์สัญลักษณ์ของหุ้นที่เล็งไว้</p></div>'}
+    <p></p><button class="b p w" data-go="add">เพิ่มหุ้น</button><p class="cap" style="margin-top:14px">สัญญาณมาจากกฎกราฟ ไม่ใช่คำแนะนำการลงทุน และอาจผิดได้</p>`;
+  },
+  add: () => `<button class="back" data-go="list">‹ Shortlist</button><h1>เพิ่มหุ้น</h1>
+    <form data-f="find"><div class="two"><label>ตลาด<select name="ex"><option value="TSE:">แคนาดา (TSX)</option><option value="CVE:">แคนาดา (TSXV)</option><option value="">อเมริกา</option></select></label><label>สัญลักษณ์<input name="s" placeholder="เช่น RY" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" required></label></div><input type="hidden" name="w"><p></p><button class="b p w">ค้นหา</button></form><div id="found"></div>
+    <h2>จาก Wallet</h2><div id="wal"><p class="m">กำลังอ่าน Wallet…</p></div>`,
+  log: () => `<h1>ประวัติเตือน</h1><p class="m">ราคาตอนเตือนเทียบกับตอนนี้ ไว้ดูว่าเกณฑ์ใช้ได้ผลไหม</p>${(S && S.alerts.length ? S.alerts.map(a => { const x = S.stocks.find(s => s.symbol === a.symbol), c = x && x.price ? (x.price / a.price - 1) * 100 : null; return `<div class="box"><div class="row"><span class="sym">${esc(short(a.symbol))}</span>${tag(a.side)}</div><p class="m">${esc(a.time)} · ${esc(a.reasons)}</p><div class="row"><span>ตอนเตือน ${nf(a.price)}</span><span>${c == null ? 'ไม่ได้ติดตามแล้ว' : `ตอนนี้ ${nf(x.price)} (${sg(c)})`}</span></div></div>`; }).join('') : '<div class="box"><p>ยังไม่มีการเตือน</p><p class="m">เมื่อส่ง LINE ครั้งแรก รายการจะมาอยู่ตรงนี้</p></div>')}`,
+  set: () => { const s = (S && S.set) || {}, ok = k => s[k] ? 'ใส่แล้ว เว้นว่างไว้เพื่อใช้ค่าเดิม' : 'ยังไม่ได้ใส่', f = (k, l) => `<label>${l}<input name="${k}" type="${k === 'WALLET_URL' ? 'url' : 'password'}" autocomplete="off" placeholder="${ok(k)}"></label>`;
+    return `<h1>ตั้งค่า</h1><form data-f="cfg"><h2>Wallet</h2><p class="m">อ่านรายชื่อหุ้นอย่างเดียว ไม่แก้อะไรใน Wallet</p>${f('WALLET_URL', 'ลิงก์ Wallet (ลงท้ายด้วย /exec)')}${f('WALLET_KEY', 'รหัส Wallet ของคุณ')}
+    <h2>LINE</h2><ol class="m"><li>สร้าง LINE Official Account และเปิด Messaging API</li><li>เพิ่มบัญชีนั้นเป็นเพื่อนใน LINE ของคุณ</li><li>ใน LINE Developers คัดลอก Channel access token (แท็บ Messaging API) และ Your user ID (แท็บ Basic settings)</li></ol>${f('LINE_TOKEN', 'Channel access token')}${f('LINE_TO', 'Your user ID (ขึ้นต้นด้วย U)')}
+    <h2>ข้อมูลหุ้นอเมริกา (ไม่บังคับ)</h2><p class="m">ใช้แสดงความเห็นนักวิเคราะห์และวันประกาศงบ สมัครฟรีที่ finnhub.io</p>${f('FINNHUB_KEY', 'Finnhub API key')}<p></p><button class="b p w">บันทึก</button></form>
+    <p></p><button class="b w" data-a="test">ส่งข้อความทดสอบเข้า LINE</button><p></p><button class="b d w" data-a="out">ออกจากระบบในเครื่องนี้</button>`; },
+  one: () => { const x = S.stocks.find(s => s.symbol === cur); if (!x) { view = 'list'; return V.list(); } const p = x.params, t = short(x.symbol), ca = /^(TSE|CVE):/.test(x.symbol), y = t.replace(/\./g, '-') + (/^TSE/.test(x.symbol) ? '.TO' : /^CVE/.test(x.symbol) ? '.V' : '');
+    const inp = (n, l, v) => `<label>${l}<input name="${n}" type="number" inputmode="decimal" step="any" value="${v ?? ''}"></label>`;
+    return `<button class="back" data-go="list">‹ Shortlist</button><div class="row"><h1>${esc(t)}</h1><span class="px">${nf(x.price)} <span class="m">${esc(x.ccy)}</span></span></div><p class="m">${esc(x.name)} ${pl(x) && '· ' + pl(x)}</p>${x.status === 'ok' ? tag(x.side) + why(x.reasons) + ruler(x) : `<p>${STAT[x.status]}</p>`}
+    <div id="det"><p class="m" style="margin-top:16px">กำลังโหลดกราฟและข่าว…</p></div>
+    <h2>นักวิเคราะห์ งบ ปันผล</h2><div id="fin"></div><div class="links"><a target="_blank" rel="noopener" href="https://finance.yahoo.com/quote/${esc(y)}/analysis/">ความเห็นนักวิเคราะห์</a><a target="_blank" rel="noopener" href="https://finance.yahoo.com/quote/${esc(y)}/">วันประกาศงบและปันผล</a>${ca ? `<a target="_blank" rel="noopener" href="https://money.tmx.com/en/quote/${esc(t)}">TMX Money</a>` : ''}</div>
+    <h2>เกณฑ์ของตัวนี้</h2><form data-f="edit"><div class="two">${inp('buyRsi', 'ช้อนเมื่อ RSI ต่ำกว่า', p.buyRsi)}${inp('near', 'ช้อนเมื่อห่างเส้นไม่เกิน %', p.near)}${inp('sellRsi', 'ขายเมื่อ RSI เกิน', p.sellRsi)}${inp('ext', 'และเหนือเส้นเกิน %', p.ext)}</div>${inp('cost', 'ต้นทุนต่อหุ้น (ไม่ใส่ก็ได้)', x.cost)}<p></p><button class="b p w">บันทึกเกณฑ์</button></form><p></p><button class="b d w" data-a="rm">ลบออกจาก shortlist</button>`; }
+};
+function draw() { const v = key ? view : 'login'; app.innerHTML = V[v](); $('#nav').hidden = !key; document.querySelectorAll('nav button').forEach(b => { const on = b.dataset.go === (v === 'one' || v === 'add' ? 'list' : v); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); }); }
+function go(v) { view = v; seq++; draw(); scrollTo(0, 0); if (v === 'add') wal(); if (v === 'one') detail(); }
+
+async function wal() {
+  const q = seq, box = () => q === seq && $('#wal'); try { if (!W) W = await api('wallet'); } catch (e) { if (box()) box().innerHTML = `<p class="m">${esc(e.message)}</p>`; return; }
+  if (!box()) return; const R = W; W = null;
+  if (!R.ready) { box().innerHTML = '<p class="m">ยังไม่ได้ต่อ Wallet</p><button class="b" data-go="set">ต่อ Wallet</button>'; return; }
+  box().innerHTML = R.items.length ? `<div class="box">${R.items.map((i, n) => { const have = S && S.stocks.some(s => s.walletName === i.name), no = i.ccy === 'THB'; return `<div class="li row" style="align-items:center"><div style="min-width:0"><div>${esc(i.name)}</div><div class="cap">${esc(i.account)} · ${nf(i.qty, i.qty % 1 ? 2 : 0)} หน่วย · ${esc(i.ccy)}</div></div>${have ? '<span class="cap">อยู่ใน shortlist</span>' : no ? '<span class="cap">ยังไม่รองรับหุ้นไทย</span>' : `<button class="b" data-w="${n}">เลือก</button>`}</div>`; }).join('')}</div>` : '<p class="m">ไม่พบหุ้นหรือกองทุนใน Wallet</p>';
+  box().onclick = e => { const n = e.target.dataset.w; if (n === undefined) return; const i = R.items[n], f = $('form[data-f=find]'); const m = i.name.toUpperCase().match(/\(([A-Z0-9.\-]{1,10})\)/) || i.name.toUpperCase().match(/^(?:TSX|TSE|NYSE|NASDAQ)?:?\s*([A-Z0-9.\-]{1,10})\b/); f.ex.value = i.ccy === 'CAD' ? 'TSE:' : ''; f.s.value = m ? m[1].replace(/\.(TO|V)$/, '') : ''; f.w.value = i.name; scrollTo(0, 0); f.requestSubmit ? (f.s.value ? f.requestSubmit() : f.s.focus()) : f.s.focus(); };
+}
+function chart(d) {
+  const n = d.close.length; if (n < 2) return '';
+  const Wd = 600, H = 220, R = 90, all = d.close.concat(d.ma.filter(v => v != null)), lo = Math.min(...all), hi = Math.max(...all), X = i => i / (n - 1) * Wd, Y = v => 8 + (hi - v) / ((hi - lo) || 1) * (H - 16), Z = v => 4 + (100 - v) / 100 * (R - 8);
+  const path = (a, f) => { let s = '', on = false; a.forEach((v, i) => { if (v == null) { on = false; return; } s += (on ? 'L' : 'M') + X(i).toFixed(1) + ' ' + f(v).toFixed(1); on = true; }); return s; };
+  const ln = v => `<line x1="0" x2="${Wd}" y1="${Z(v)}" y2="${Z(v)}" stroke="var(--line)"/>`;
+  return `<h2>ราคา 1 ปี</h2><div class="row cap"><span>สูงสุด ${nf(hi)}</span><span>ต่ำสุด ${nf(lo)}</span></div><svg viewBox="0 0 ${Wd} ${H}" role="img" aria-label="กราฟราคากับเส้นเฉลี่ย 200 วัน"><path d="${path(d.ma, Y)}" fill="none" stroke="var(--mix)" stroke-width="2.5" stroke-dasharray="7 5"/><path d="${path(d.close, Y)}" fill="none" stroke="var(--acc)" stroke-width="3" stroke-linejoin="round"/></svg><div class="row cap"><span>${esc(d.dates[0])}</span><span>เส้นทึบ ราคา · เส้นประ เฉลี่ย 200 วัน</span><span>${esc(d.dates[n - 1])}</span></div>
+  <h2>RSI 14 วัน</h2><svg viewBox="0 0 ${Wd} ${R}" role="img" aria-label="กราฟ RSI">${ln(70)}${ln(30)}<path d="${path(d.rsi, Z)}" fill="none" stroke="var(--ink)" stroke-width="2.5"/></svg><div class="cap">เส้นบน 70 · เส้นล่าง 30</div>`;
+}
+async function detail() {
+  const q = seq, sym = cur; let d; try { d = await api('detail', { symbol: sym }); } catch (e) { if (q === seq && $('#det')) $('#det').innerHTML = `<p class="m">${esc(e.message)}</p>`; return; }
+  if (q !== seq || !$('#det')) return;
+  const day = t => new Date(t).toLocaleDateString('th-TH-u-ca-gregory', { day: 'numeric', month: 'short' });
+  $('#det').innerHTML = chart(d) + `<h2>ข่าวล่าสุด</h2>${d.news === null ? '<p class="m">ดึงข่าวไม่ได้ในตอนนี้</p>' : d.news.length ? `<div class="box">${d.news.filter(n => /^https:/.test(n.u)).map(n => `<div class="li"><a target="_blank" rel="noopener" href="${esc(n.u)}">${esc(n.t)}</a><div class="cap">${esc(day(n.d))}</div></div>`).join('')}</div>` : '<p class="m">ไม่มีข่าวใน 14 วันที่ผ่านมา</p>'}`;
+  const f = d.fin; if (f) $('#fin').innerHTML = (f.rec ? `<p>ซื้อ ${esc(f.rec.buy)} · ถือ ${esc(f.rec.hold)} · ขาย ${esc(f.rec.sell)} <span class="cap">(${esc(f.rec.period)})</span></p>` : '') + (f.earnings ? `<p>ประกาศงบถัดไป ${esc(f.earnings)}</p>` : '');
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.go) return go(b.dataset.go);
+  if (b.dataset.sym) { cur = b.dataset.sym; return go('one'); }
+  const a = b.dataset.a;
+  if (a === 'refresh') refresh(b);
+  if (a === 'test') busy(b, async () => { await api('testLine'); say('ส่งแล้ว ดูใน LINE ได้เลย'); });
+  if (a === 'out') { key = null; S = null; ls.set('key', null); ls.set('state', null); view = 'list'; draw(); }
+  if (a === 'rm') { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'กดอีกครั้งเพื่อลบ ' + short(cur); setTimeout(() => { if (b.isConnected && !b.disabled) { delete b.dataset.sure; b.textContent = 'ลบออกจาก shortlist'; } }, 4000); return; } busy(b, async () => { put(await api('remove', { symbol: cur })); go('list'); say('ลบแล้ว'); }); }
+  if (a === 'addit') busy(b, async () => { const f = $('form[data-f=find]'); put(await api('add', { symbol: b.dataset.s, walletName: f.w.value, cost: $('#cost').value })); go('list'); say('เพิ่ม ' + short(b.dataset.s) + ' แล้ว'); });
+});
+document.addEventListener('submit', e => {
+  e.preventDefault(); const f = e.target, b = f.querySelector('button'), v = Object.fromEntries(new FormData(f));
+  if (f.dataset.f === 'login') { key = v.k.trim(); busy(b, async () => { const s = await api('state'); ls.set('key', key); put(s); view = 'list'; draw(); }).then(() => { if (!S) { key = null; draw(); } }); }
+  if (f.dataset.f === 'find') busy(b, async () => { $('#found').innerHTML = ''; const q = seq, r = await api('lookup', { symbol: v.ex + v.s.trim().toUpperCase().replace(/\.(TO|V)$/, '') }); if (q !== seq) return; $('#found').innerHTML = `<div class="box"><div class="row"><span class="sym">${esc(short(r.symbol))}</span><span class="px">${nf(r.price)} ${esc(r.ccy)}</span></div><p class="m">${esc(r.name)}</p><label>ต้นทุนต่อหุ้น (ไม่ใส่ก็ได้)<input id="cost" type="number" inputmode="decimal" step="any"></label><p></p><button class="b p w" data-a="addit" data-s="${esc(r.symbol)}">ใช่ตัวนี้ เพิ่มเลย</button></div>`; });
+  if (f.dataset.f === 'cfg') busy(b, async () => { put(await api('config', { values: v })); draw(); say('บันทึกแล้ว'); });
+  if (f.dataset.f === 'edit') busy(b, async () => { put(await api('update', { symbol: cur, cost: v.cost, params: v })); go('one'); say('บันทึกแล้ว'); });
+});
+document.addEventListener('visibilitychange', () => { if (!document.hidden && key && view === 'list') refresh(); });
+draw(); if (key) refresh();
+</script>
+</body>
+</html>
