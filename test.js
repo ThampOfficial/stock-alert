@@ -35,6 +35,8 @@ t('wallet: overrides, deletes, kinds', () => {
 });
 t('symbols and text are safe to put in a formula cell', () => { assert(validSymbol('TSE:RY') && validSymbol('BRK.B')); assert(!validSymbol('RY","x') && !validSymbol('=A1')); assert.equal(cleanText('=HYPERLINK(1)', 50), 'HYPERLINK(1)'); });
 
+t('news query', () => { assert.equal(ctx.newsQuery('NASDAQ:AAPL', 'Apple Inc'), '"Apple" (stock OR shares) when:14d'); assert.equal(ctx.newsQuery('TSE:XEQT', 'iShares Core Equity ETF Portfolio'), '("XEQT" OR "iShares Core Equity ETF Portfolio") when:14d'); });
+
 // hourly check end to end
 const world = (closes) => {
   const w = { sent: [], state: [], log: [], fail: false, time: '2026-12-29 14:45', ready: true };

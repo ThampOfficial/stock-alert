@@ -103,6 +103,12 @@ function walletHoldings(priv, d) {
   return out;
 }
 
+// Company name as a phrase; the ticker as well for funds, where it is what headlines use.
+function newsQuery(sym, name) {
+  var t = sym.split(':').pop(), n = name.replace(/["()]/g, ' ').replace(/[\s,]+(Inc|Corp|Corporation|Ltd|Limited|Co|Company|Plc|Trust Units|Class [A-Z])\.?(?=\s|$)/gi, '').replace(/\s+/g, ' ').trim();
+  return (t.length >= 3 && /ETF|Fund|Portfolio|Index/i.test(name) ? '("' + t + '" OR "' + n + '")' : '"' + n + '" (stock OR shares)') + ' when:14d';
+}
+
 function validSymbol(s) { return /^((TSE|CVE|NASDAQ|NYSE|NYSEARCA|BATS):)?[A-Z0-9][A-Z0-9.\-]{0,11}$/.test(s); }
 function cleanText(s, max) { return String(s === null || s === undefined ? '' : s).replace(/[\u0000-\u001f]/g, ' ').replace(/^[=+\-@\s]+/, '').slice(0, max); }
 function cleanParams(p) {
@@ -232,14 +238,15 @@ function wallet_() {
 // ===== extras from the internet =====
 
 function news_(sym, name) {
-  var t = sym.split(':').pop(), q = '"' + t + '" ' + name.replace(/["&]/g, ' ') + ' stock when:14d', out = [];
+  var q = newsQuery(sym, name), out = [];
   try {
     var x = UrlFetchApp.fetch('https://news.google.com/rss/search?hl=en-CA&gl=CA&ceid=CA:en&q=' + encodeURIComponent(q), { muteHttpExceptions: true });
-    if (x.getResponseCode() === 200) XmlService.parse(x.getContentText()).getRootElement().getChild('channel').getChildren('item').slice(0, 30).forEach(function (i) {
+    if (x.getResponseCode() === 200) XmlService.parse(x.getContentText()).getRootElement().getChild('channel').getChildren('item').slice(0, 8)   // the 8 most relevant, then newest first
+      .forEach(function (i) {
       out.push({ t: i.getChildText('title'), u: i.getChildText('link'), d: new Date(i.getChildText('pubDate')).getTime() });
     });
   } catch (e) { return null; }
-  return out.sort(function (a, b) { return b.d - a.d; }).slice(0, 8);
+  return out.sort(function (a, b) { return b.d - a.d; });
 }
 
 function finnhub_(sym) {                 // free tier covers US listings only; TSX gets links in the app instead
@@ -322,7 +329,7 @@ function selfTest() {
     Utilities.sleep(4000);
     var s = state_(); console.log('now ' + s.now);
     s.stocks.filter(function (x) { return t.indexOf(x.symbol) >= 0; }).forEach(function (x) { console.log([x.symbol, x.name, x.ccy, x.status, 'price ' + x.price, 'RSI ' + (x.rsi || 0).toFixed(2), 'MA200 ' + (x.ma || 0).toFixed(2), x.side, x.reasons.join('/'), x.time, 'fresh ' + x.fresh].join(' | ')); });
-    t.forEach(function (y) { var d = api_({ action: 'detail', symbol: y }); console.log(y + ' chart days ' + d.close.length + ', 200-day points ' + d.ma.filter(function (v) { return v !== null; }).length + ', news ' + (d.news ? d.news.length + ': ' + (d.news[0] || {}).t : 'failed')); });
+    t.forEach(function (y) { var d = api_({ action: 'detail', symbol: y }); console.log(y + ' chart days ' + d.close.length + ', 200-day points ' + d.ma.filter(function (v) { return v !== null; }).length + ', news ' + (d.news ? d.news.map(function (n) { return n.t; }).join(' ## ') : 'failed')); });
     try { api_({ action: 'add', symbol: 'TSE:RY' }); console.log('duplicate NOT refused'); } catch (e) { console.log('duplicate refused: ' + e.message); }
     try { api_({ action: 'lookup', symbol: 'TSE:ZZZZQ' }); console.log('bad symbol NOT refused'); } catch (e) { console.log('bad symbol refused: ' + e.message); }
     console.log('check: ' + JSON.stringify(check_()));
