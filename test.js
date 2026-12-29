@@ -53,6 +53,22 @@ t('news: junk out, bad flagged, publishers counted', () => {
   assert(ctx.badKind('Google Says Attacker Copied Code')); assert.equal(ctx.badKind('Microsoft CEO Warns of Growing Global AI Risks'), null); assert.equal(ctx.badKind('Why Alphabet by default wins search'), null);
 });
 
+t('names as headlines write them', () => {
+  const b = ctx.brand; eq([b('NASDAQ:COST', 'Costco Wholesale Corp'), b('NYSE:DIS', 'Walt Disney Co'), b('TSE:RY', 'Royal Bank of Canada'), b('NASDAQ:MU', 'Micron Technology Inc'), b('NYSE:O', 'Realty Income Corp'), b('NASDAQ:META', 'Meta Platforms Inc')], ['Costco', 'Disney', 'Royal Bank of Canada', 'Micron', 'Realty Income', 'Meta']);
+  assert(ctx.mentions('Why Meta stock fell', 'META', 'Meta Platforms Inc')); assert(!ctx.mentions('Metal prices fell', 'META', 'Meta Platforms Inc')); assert(ctx.mentions("Costco's sales jump", 'COST', 'Costco Wholesale Corp'));
+});
+t('good news', () => {
+  const g = ctx.goodKind; for (const x of ['Costco beats quarterly estimates', 'Enbridge raises dividend for 32nd year', 'Micron lifts full-year outlook', 'Visa upgraded to buy at Citi', 'Boeing wins $4B Air Force contract']) assert(g(x), x);
+  assert.equal(g('Microsoft rolls out software upgrade'), null); assert.equal(g('Telus stock falls'), null);
+  const n = ctx.tidyNews([{ t: 'Costco beats quarterly estimates - Reuters', s: '', u: 'u', d: 2 }, { t: 'Costco sued after it beats estimates - X', s: '', u: 'u', d: 1 }], 'COST', 'Costco Wholesale Corp', 0);
+  assert.equal(n.filter(x => x.good).length, 1); assert.equal(n.filter(x => x.bad).length, 1);
+});
+t('scan list and ranking', () => {
+  assert.equal(new Set(ctx.UNIVERSE).size, ctx.UNIVERSE.length); assert(ctx.UNIVERSE.every(x => validSymbol(x))); console.log('   universe', ctx.UNIVERSE.length);
+  const r = (symbol, buy, sell, good, bad) => ({ symbol, buy, sell, good: Array(good).fill({}), bad });
+  eq(ctx.rankScan([r('A', 3, 0, 3, 0), r('B', 4, 1, 0, 0), r('C', 4, 0, 0, 2), r('D', 4, 0, 1, 0)]).map(x => x.symbol), ['D', 'C', 'B', 'A']);
+});
+
 // hourly check end to end
 const world = (closes) => {
   const w = { sent: [], state: [], log: [], fail: false, time: '2026-12-29 14:45', ready: true };

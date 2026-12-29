@@ -133,20 +133,27 @@ function walletHoldings(priv, d) {
 
 function isFund(name) { return /ETF|Fund|Portfolio|Index|iShares|Vanguard/i.test(name); }
 function shortName(name) { return name.replace(/["()]/g, ' ').replace(/[\s,]+(Inc|Corp|Corporation|Ltd|Limited|Co|Company|Plc|Trust Units|Class [A-Z])\.?(?=\s|$)/gi, '').replace(/\.com\b/i, '').replace(/\s+/g, ' ').trim(); }
+// The name headlines use: "Costco", not "Costco Wholesale". First word, unless it is short or too common to stand alone.
+var BRAND = { META: 'Meta', DIS: 'Disney', AMD: 'AMD', LLY: 'Eli Lilly', SO: 'Southern Company', MRU: 'Metro Inc', LMT: 'Lockheed Martin', UNH: 'UnitedHealth', JPM: 'JPMorgan', NA: 'National Bank of Canada', TMO: 'Thermo Fisher', SPGI: 'S&P Global', NKE: 'Nike', V: 'Visa' };
+var COMMON = /^(royal|canadian|bank|national|united|american|general|advanced|applied|first|international|toronto|texas|realty|constellation|rogers|thomson|restaurant|waste|intact|imperial|morgan|wells|southern|metro|booking|automatic|philip|dollar|power|global|great|union|boston|charles|analog|energy|capital|digital|public|western|northern|pacific|atlantic|target|block|square|match)$/i;
+function brand(sym, name) {
+  var t = sym.split(':').pop(), full = shortName(name), w = full.split(' ')[0];
+  return BRAND[t] && !(t === 'NA' && !/national/i.test(name)) ? BRAND[t] : w.length >= 5 && !COMMON.test(w) ? w : full;
+}
 // Company name as a phrase; for funds the ticker, which is what headlines use.
 function newsQuery(sym, name, days) {
   var t = sym.split(':').pop(); days = days || 14;
-  return isFund(name) ? t + ' ETF when:' + Math.max(days, 30) + 'd' : '"' + shortName(name) + '" (stock OR shares OR company) when:' + days + 'd';
+  return isFund(name) ? t + ' ETF when:' + Math.max(days, 30) + 'd' : '"' + brand(sym, name) + '" (stock OR shares OR company) when:' + days + 'd';
 }
 // A second search that asks for trouble directly, because the general one is ranked by popularity and can miss it.
 function badQuery(sym, name, days) {
   if (isFund(name)) return newsQuery(sym, name, days);
-  return '"' + shortName(name) + '" (lawsuit OR investigation OR probe OR fraud OR scandal OR "credit rating" OR downgrade OR "cuts guidance" OR "cuts dividend" OR recall OR breach OR hack OR resigns OR "steps down") when:' + (days || 14) + 'd';
+  return '"' + brand(sym, name) + '" (lawsuit OR investigation OR probe OR fraud OR scandal OR "credit rating" OR downgrade OR "cuts guidance" OR "cuts dividend" OR recall OR breach OR hack OR resigns OR "steps down") when:' + (days || 14) + 'd';
 }
-var ALSO = { GOOGL: 'google', GOOG: 'google', META: 'facebook', RY: 'rbc', TD: 'td bank', BMO: 'bmo' };   // other names used in headlines
+var ALSO = { GOOGL: 'google', GOOG: 'google', META: 'facebook', RY: 'rbc', TD: 'td bank', BMO: 'bmo', BNS: 'scotiabank', CM: 'cibc', CNR: 'cn rail', CP: 'cpkc', JPM: 'jpmorgan', BRK: 'berkshire', PG: 'p&g', JNJ: 'j&j', XOM: 'exxon', LLY: 'lilly', GS: 'goldman', ATD: 'couche-tard', BN: 'brookfield' };   // other names used in headlines
 function mentions(title, sym, name) {
-  var t = sym.split(':').pop(), l = title.toLowerCase(), first = shortName(name).toLowerCase();
-  return l.indexOf(first) >= 0 || (ALSO[t] && l.indexOf(ALSO[t]) >= 0) || (t.length >= 3 && new RegExp('\\b' + t.replace(/\W/g, '\\$&') + '\\b').test(title)) || new RegExp('[(:]\\s*' + t.replace(/\W/g, '\\$&') + '\\)').test(title);
+  var t = sym.split(':').pop(), l = title.toLowerCase(), first = shortName(name).toLowerCase(), b = brand(sym, name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return l.indexOf(first) >= 0 || new RegExp('(^|[^A-Za-z])' + b + '(?![A-Za-z])').test(title) || (ALSO[t] && l.indexOf(ALSO[t]) >= 0) || (t.length >= 3 && new RegExp('\\b' + t.replace(/\W/g, '\\$&') + '\\b').test(title)) || new RegExp('[(:]\\s*' + t.replace(/\W/g, '\\$&') + '\\)').test(title);
 }
 // Law-firm adverts and fund-holding filler flood the feeds and say nothing about the company.
 var JUNK = /law firm|\bLLP\b|class action|opportunity to lead|shareholder alert|investor alert|investigation alert|portnoy|\bcrore\b|\bCr\b$|deadline (alert|reminder)|lost money|losses in excess|rosen|pomerantz|levi & korsinsky|bragar|faruqi|glancy|robbins geller|kessler topaz|shares (sold|bought|acquired|purchased) by|(sells|buys|acquires|trims|raises|boosts|lowers|cuts|reduces|increases) (its )?(stock |share )?(position|holdings?|stake) in|has \$[\d.,]+ (million|billion) (stock )?(position|holdings|stake)|amazon (rain ?forest|wood|river|jungle|basin|soy|timber|deforest\w*)|form (4|fwp|424b|6-k|8-k)\b/i;
@@ -160,11 +167,19 @@ var BAD = [
   ['นักวิเคราะห์ลดคำแนะนำ', /\bdowngrade[sd]?\b/i],
   ['หุ้นร่วง', /\b(plunges?|plunged|tumbles?|tumbled|sinks?|slumps?|slumped|crash(es|ed)?|nosedives?|sell-?off)\b/i]
 ];
+var GOOD = [
+  ['งบดีกว่าคาดหรือทำสถิติ', /\b((beats?|tops?|topped|exceeds?|crush(es|ed)?) .{0,25}(estimates?|expectations|forecasts?|consensus)|earnings beat|record (revenue|profit|earnings|quarter|sales|results)|(revenue|profit|earnings|sales) (rises?|rose|jump(s|ed)?|surge[sd]?|climb(s|ed)?|soar(s|ed)?|grew))\b/i],
+  ['เพิ่มเป้าหมายทั้งปี', /\b(raises?|raised|boosts?|lifts?|lifted|hikes?) .{0,25}(guidance|forecasts?|outlook)\b/i],
+  ['เพิ่มปันผลหรือซื้อหุ้นคืน', /\b((raises?|raised|hikes?|hiked|increases?|increased|boosts?|boosted) .{0,25}(dividend|distribution|payout)|dividend (increase|hike|boost)|special dividend|(share|stock) (buyback|repurchase))\b/i],
+  ['นักวิเคราะห์เพิ่มคำแนะนำ', /\b(upgraded? (to|by|at)|upgrades .{0,40}to (buy|outperform|overweight|strong buy)|price target (raised|hiked|increased|boosted|lifted)|(raises?|boosts?|lifts?|hikes?) .{0,30}price target)\b/i],
+  ['ได้งานหรือได้รับอนุมัติ', /\b((wins?|won|awarded|secures?|lands?) .{0,35}(contract|order|deal)|(FDA|Health Canada) (approves?|approval|clears?|clearance))\b/i]
+];
+function goodKind(title) { for (var i = 0; i < GOOD.length; i++) if (GOOD[i][1].test(title)) return GOOD[i][0]; return null; }
 function badKind(title) { for (var i = 0; i < BAD.length; i++) if (BAD[i][1].test(title)) return BAD[i][0]; return null; }
 
 // Is the company what the headline is about? Hacks must open with its name: "Hackers breach Microsoft partner" is not Microsoft's trouble.
 function isSubject(title, kind, sym, name) {
-  var t = sym.split(':').pop(), l = title.toLowerCase(), p = [shortName(name).toLowerCase().split(' ')[0], ALSO[t], t.length >= 3 ? t.toLowerCase() : null].filter(Boolean).map(function (x) { return l.indexOf(x); }).filter(function (i) { return i >= 0; });
+  var t = sym.split(':').pop(), l = title.toLowerCase(), p = [brand(sym, name).toLowerCase(), shortName(name).toLowerCase().split(' ')[0], ALSO[t], t.length >= 3 ? t.toLowerCase() : null].filter(Boolean).map(function (x) { return l.indexOf(x); }).filter(function (i) { return i >= 0; });
   return p.length > 0 && Math.min.apply(null, p) <= (kind.indexOf('สินค้า') === 0 ? 3 : 45);
 }
 function tidyNews(all, sym, name, since) {
@@ -174,7 +189,7 @@ function tidyNews(all, sym, name, since) {
   }).filter(function (n) {
     var key = n.t.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 60);
     if (!key || seen[key] || n.d < since || JUNK.test(n.t) || (!fund && !mentions(n.t, sym, name))) return false; return seen[key] = true;
-  }).map(function (n) { var b = fund ? null : badKind(n.t); if (b) { n.bad = b; n.lead = isSubject(n.t, b, sym, name); } return n; }).sort(function (a, b) { return b.d - a.d; });
+  }).map(function (n) { var b = fund ? null : badKind(n.t); if (b) { n.bad = b; n.lead = isSubject(n.t, b, sym, name); } else if (!fund) { b = goodKind(n.t); if (b && isSubject(n.t, b, sym, name)) n.good = b; } return n; }).sort(function (a, b) { return b.d - a.d; });
 }
 
 // Worth a LINE message within 36 hours: four publishers on the same serious subject (any subject: five).
@@ -279,6 +294,7 @@ function load_(st) {
 function hourly() {
   var h = +now_('H'), err = null;
   if (marketWindow(+Utilities.formatDate(new Date(), TZ, 'u'), now_('HH:mm'))) try { check_(); } catch (e) { err = e; }
+  if (+Utilities.formatDate(new Date(), TZ, 'u') <= 5 && now_('HH:mm') >= '17:15') try { scan_(false); } catch (e) { err = err || e; }   // once a day after the close
   if (h >= 7 && h <= 21) checkNews_();      // every hour in the daytime, weekends too; each bad subject stays quiet for 5 days after it is sent
   if (err) throw err;
 }
@@ -377,6 +393,68 @@ function finnhub_(sym) {                 // free tier covers US listings only; T
   return { rec: rec && rec[0] ? { buy: rec[0].buy + rec[0].strongBuy, hold: rec[0].hold, sell: rec[0].sell + rec[0].strongSell, period: rec[0].period } : null, earnings: e || null };
 }
 
+// ===== daily scan of large companies and popular ETFs, for the "น่าเข้า" page =====
+
+var SCAN_MIN = 3, T_SCAN = 'Scan', T_SCANW = '_scanwork';
+var UNIVERSE = ('NASDAQ:AAPL NASDAQ:MSFT NASDAQ:GOOGL NASDAQ:AMZN NASDAQ:NVDA NASDAQ:META NASDAQ:AVGO NASDAQ:TSLA NASDAQ:COST NASDAQ:NFLX NASDAQ:AMD NASDAQ:ADBE NASDAQ:PEP NASDAQ:CSCO NASDAQ:INTC NASDAQ:QCOM NASDAQ:TXN NASDAQ:INTU NASDAQ:AMGN NASDAQ:ISRG NASDAQ:BKNG NASDAQ:AMAT NASDAQ:SBUX NASDAQ:GILD NASDAQ:ADP NASDAQ:MU NASDAQ:LRCX NASDAQ:VRTX NASDAQ:PANW NASDAQ:MDLZ NASDAQ:PYPL NASDAQ:SNPS NASDAQ:CDNS NASDAQ:CRWD NASDAQ:MRVL NASDAQ:REGN NASDAQ:CMCSA NASDAQ:TMUS NASDAQ:HON ' +
+  'NYSE:JPM NYSE:V NYSE:MA NYSE:LLY NYSE:UNH NYSE:XOM NYSE:JNJ NYSE:PG NYSE:HD NYSE:KO NYSE:ABBV NYSE:MRK NYSE:BAC NYSE:CVX NYSE:CRM NYSE:ORCL NYSE:MCD NYSE:ABT NYSE:TMO NYSE:DIS NYSE:WFC NYSE:GS NYSE:MS NYSE:AXP NYSE:BLK NYSE:CAT NYSE:DE NYSE:GE NYSE:BA NYSE:RTX NYSE:LMT NYSE:UPS NYSE:NKE NYSE:LOW NYSE:T NYSE:VZ NYSE:PFE NYSE:BMY NYSE:DHR NYSE:SPGI NYSE:NOW NYSE:UBER NYSE:IBM NYSE:PLD NYSE:O NYSE:AMT NYSE:NEE NYSE:DUK NYSE:SO NYSE:COP NYSE:PM NYSE:CB NYSE:SHW NYSE:LIN NYSE:TJX ' +
+  'TSE:RY TSE:TD TSE:BMO TSE:BNS TSE:CM TSE:NA TSE:MFC TSE:SLF TSE:GWO TSE:IFC TSE:BN TSE:BAM TSE:ENB TSE:TRP TSE:CNQ TSE:SU TSE:CVE TSE:IMO TSE:PPL TSE:FTS TSE:EMA TSE:H TSE:BCE TSE:T TSE:RCI.B TSE:CNR TSE:CP TSE:SHOP TSE:CSU TSE:ATD TSE:L TSE:DOL TSE:MRU TSE:WCN TSE:TRI TSE:NTR TSE:ABX TSE:AEM TSE:WPM TSE:FNV TSE:QSR TSE:MG TSE:WSP TSE:GIB.A TSE:TFII ' +
+  'TSE:XIU TSE:XIC TSE:VFV TSE:XEQT TSE:VEQT TSE:VDY TSE:XEI TSE:ZEB TSE:ZSP TSE:XQQ NYSEARCA:VOO NYSEARCA:VTI NASDAQ:QQQ NYSEARCA:SCHD NYSEARCA:VYM NYSEARCA:IWM').split(' ');
+
+// Best first: more dip votes, fewer sell votes, then good news over bad.
+function rankScan(rows) {
+  return rows.slice().sort(function (a, b) { return b.buy - a.buy || a.sell - b.sell || (b.good.length - b.bad) - (a.good.length - a.bad) || (a.symbol < b.symbol ? -1 : 1); });
+}
+
+function scanBatch_(syms) {
+  var w = tab_(T_SCANW), n = syms.length; w.clear();
+  if (w.getMaxColumns() < n * 2) w.insertColumnsAfter(w.getMaxColumns(), n * 2 - w.getMaxColumns());
+  syms.forEach(function (x, i) { w.getRange(6, i * 2 + 1, w.getMaxRows() - 5, 1).setNumberFormat('yyyy-mm-dd hh:mm'); });
+  w.getRange(2, 1, 1, n * 2).setNumberFormat('yyyy-mm-dd hh:mm');
+  var f = function (x, a) { return '=IFERROR(GOOGLEFINANCE("' + x + '","' + a + '"),"")'; }, top = [[], [], [], []], hist = [];
+  syms.forEach(function (x) { top[0].push(f(x, 'price'), ''); top[1].push(f(x, 'tradetime'), ''); top[2].push(f(x, 'name'), ''); top[3].push(f(x, 'currency'), ''); hist.push('=IFERROR(GOOGLEFINANCE("' + x + '","close",TODAY()-640,TODAY()+1),"")', ''); });
+  w.getRange(1, 1, 4, n * 2).setFormulas(top); w.getRange(6, 1, 1, n * 2).setFormulas([hist]); SpreadsheetApp.flush();
+  var v, d; for (var t = 0; t < 8; t++) { v = w.getDataRange().getValues(); if (syms.filter(function (x, i) { return typeof v[0][i * 2] === 'number' && v.length > 200; }).length >= n * 0.9) break; Utilities.sleep(1500); SpreadsheetApp.flush(); }
+  d = w.getDataRange().getDisplayValues();
+  return syms.map(function (x, i) {
+    var h = [], c = i * 2; for (var r = 6; r < v.length; r++) if (/^\d{4}-\d\d-\d\d/.test(d[r][c]) && typeof v[r][c + 1] === 'number' && v[r][c + 1] > 0) h.push([d[r][c].slice(0, 10), v[r][c + 1]]);
+    var live = typeof v[0][c] === 'number' && /^\d{4}-\d\d-\d\d/.test(d[1][c]) ? { price: v[0][c], date: d[1][c].slice(0, 10) } : null, m = mergeLive(h, live), e = evalSignals(m.map(function (q) { return q[1]; }), {}, []);
+    return { symbol: x, name: cleanText(v[2][c], 80), ccy: cleanText(v[3][c], 5), status: e.status, price: e.price, buy: e.buy, sell: e.sell, checks: e.checks, date: m.length ? m[m.length - 1][0] : '' };
+  });
+}
+
+// Works in slices so it never hits the six-minute limit; whatever is left continues at the next hourly run.
+function scan_(force) {
+  var P = props_(), st = parse_(P.getProperty('SCAN'), {}), day = now_('yyyy-MM-dd'), t0 = Date.now();
+  if (force || st.day !== day) st = { day: day, i: 0, ok: 0, rows: [], news: 0 };
+  if (st.done) return st;
+  var w = tab_(T_SCAN), work = st.i ? parse_(w.getRange('B1').getValue(), []) : [];
+  while (st.i < UNIVERSE.length && Date.now() - t0 < 170000) {
+    var got = scanBatch_(UNIVERSE.slice(st.i, st.i + 20)); st.i += 20; st.ok += got.filter(function (x) { return x.status === 'ok'; }).length;
+    var miss = got.filter(function (x) { return x.status !== 'ok'; }); if (miss.length) console.warn('scan skipped: ' + miss.map(function (x) { return x.symbol + ' ' + x.status; }).join(', '));
+    work = work.concat(got.filter(function (x) { return x.status === 'ok' && x.buy >= SCAN_MIN; }).map(function (x) { x.votes = x.checks.map(function (c) { return [c.id, c.vote, c.text]; }); delete x.checks; delete x.status; x.good = []; x.bad = 0; return x; }));
+  }
+  if (st.i >= UNIVERSE.length) {
+    work = rankScan(work);
+    for (; st.news < Math.min(work.length, 30) && Date.now() - t0 < 230000; st.news++) {
+      var x = work[st.news], nw = []; try { nw = news_(x.symbol, x.name, 14) || []; } catch (e) { console.warn(x.symbol + ' news: ' + e.message); }
+      x.good = nw.filter(function (n) { return n.good; }).slice(0, 3).map(function (n) { return { t: n.t.slice(0, 160), s: n.s.slice(0, 40), u: n.u.length < 900 ? n.u : '', k: n.good }; }); x.bad = nw.filter(function (n) { return n.bad && n.lead; }).length;
+    }
+    if (st.news >= Math.min(work.length, 30)) { st.done = true; tab_(T_SCANW).clear(); }
+  }
+  // B1 = work in progress, B2 = last finished scan (what the app shows). One cell holds 50,000 characters, so long links go first.
+  var fit = function (a) { var j = JSON.stringify(a); if (j.length > 48000) j = JSON.stringify(a.map(function (r) { return Object.assign({}, r, { good: r.good.map(function (g) { return { t: g.t, s: g.s, u: '', k: g.k }; }) }); })); while (j.length > 48000) { a = a.slice(0, -5); j = JSON.stringify(a); } return j; };
+  w.getRange('A1:B2').setNumberFormat('@'); w.getRange('A1:B1').setValues([['working ' + day, fit(work)]]);
+  if (st.done) { w.getRange('A2:B2').setValues([[JSON.stringify({ time: now_(), checked: st.ok, of: UNIVERSE.length }), fit(rankScan(work))]]); w.getRange('A1:B1').clearContent(); }
+  w.hideSheet(); tab_(T_SCANW).hideSheet(); delete st.rows; P.setProperty('SCAN', JSON.stringify(st)); return st;
+}
+function scanNow() { var s = scan_(true); console.log('SCAN ' + JSON.stringify(s)); }
+function scanMore() { var s = scan_(false); console.log('SCAN ' + JSON.stringify(s)); }
+function scanResult_() {
+  var w = ss_().getSheetByName(T_SCAN); if (!w || !w.getRange('B2').getValue()) return { rows: null };
+  return Object.assign(parse_(w.getRange('A2').getValue(), {}), { rows: parse_(w.getRange('B2').getValue(), []) });
+}
+
 // ===== web API =====
 
 function doGet() { return ContentService.createTextOutput('Stock Alert API'); }
@@ -443,6 +521,7 @@ function api_(q) {
   switch (q.action) {
     case 'state': return state_();
     case 'wallet': return wallet_();
+    case 'scan': return scanResult_();
     case 'lookup': return locked_(function () { return lookup_(sym); });
     case 'add': locked_(function () {
       if (list_().some(function (x) { return x.symbol === sym; })) throw new Error(sym + ' อยู่ใน shortlist แล้ว');

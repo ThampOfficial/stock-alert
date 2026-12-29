@@ -43,19 +43,20 @@ label{display:block;font-size:14px;color:var(--mute);margin-top:12px}input,selec
 svg{display:block;width:100%;height:auto;margin-top:8px}.links{display:flex;flex-wrap:wrap;gap:4px 18px}.links a{padding:8px 0}
 #msg{position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom) + 70px);max-width:608px;margin:auto;background:var(--ink);color:var(--bg);padding:12px 16px;border-radius:12px;z-index:5}
 [aria-invalid]{border-color:var(--sell)}.st{font-size:14px;margin-top:4px}.yes{color:var(--buy)}.no{color:var(--sell)}
+.seg{display:flex;gap:6px;margin:8px 0 4px}.seg button{flex:1;min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--card);font-size:15px;padding:6px 4px}.seg [aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:var(--on);font-weight:600}.nw{margin-top:10px;font-size:15px}
 ol{padding-left:22px;margin:8px 0}
 </style>
 </head>
 <body>
 <main id="app"></main>
-<nav id="nav" hidden><div><button data-go="list">Shortlist</button><button data-go="log">ประวัติเตือน</button><button data-go="set">ตั้งค่า</button></div></nav>
+<nav id="nav" hidden><div><button data-go="list">Shortlist</button><button data-go="scan">น่าเข้า</button><button data-go="log">ประวัติ</button><button data-go="set">ตั้งค่า</button></div></nav>
 <div id="msg" role="status" hidden></div>
 <script>
 const API = 'https://script.google.com/macros/s/AKfycbzM7qud3XxZsqBKUBcPae4HTDKn-l37X5mjcHzCIzF9m_d0XT5SyIIDGmX6xA0in00H/exec';
 const $ = s => document.querySelector(s), app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const ls = { get(k) { try { return localStorage.getItem('sa_' + k); } catch { return null; } }, set(k, v) { try { v === null ? localStorage.removeItem('sa_' + k) : localStorage.setItem('sa_' + k, v); } catch { } } };
-let key = ls.get('key'), S = null, W = null, view = 'list', cur = null, seq = 0, err = '', cfgR = { bad: {}, notes: {} };
+let key = ls.get('key'), S = null, W = null, view = 'list', cur = null, seq = 0, err = '', cfgR = { bad: {}, notes: {} }, SC = null, scMin = 4, scGood = false;
 try { S = JSON.parse(ls.get('state')); if (S.stocks.some(x => !x.checks)) S = null; } catch { S = null; }
 const SIDE = { buy: 'น่าช้อน', sell: 'น่าพิจารณาขาย', mix: 'สัญญาณขัดกัน', none: 'ยังไม่มีสัญญาณ', news: 'ข่าวเสีย' };
 const nf = (v, d = 2) => v == null || !isFinite(v) ? '–' : Number(v).toLocaleString('en-CA', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -81,6 +82,20 @@ const STAT = { none: 'ยังไม่ได้ราคา กดอัปเ
 const tag = s => `<span class="tag ${esc(s)}">${SIDE[s] || ''}</span>`;
 const pl = x => x.cost && x.price ? `เทียบทุน ${sg((x.price / x.cost - 1) * 100)}` : '';
 
+const SX = s => /^(TSE|CVE):/.test(s) ? 'แคนาดา' : 'อเมริกา';
+function scanHtml() {
+  if (!SC) return '<p class="m">กำลังโหลด…</p>'; if (SC.error) return `<p class="m">${esc(SC.error)}</p>`;
+  if (!SC.rows) return '<div class="box"><p>ยังไม่มีผลสแกน</p><p class="m">ระบบสแกนวันละครั้งหลังตลาดปิด</p></div>';
+  const four = SC.rows.filter(r => r.buy >= 4), L = SC.rows.filter(r => r.buy >= scMin && (!scGood || r.good.length)), have = s => S && S.stocks.some(x => short(x.symbol) === short(s) && SX(x.symbol) === SX(s));
+  return `<p class="m">สแกน ${SC.checked} ตัว เมื่อ ${esc(SC.time)} เวลานิวยอร์ก</p><div class="seg" role="group" aria-label="ตัวกรอง"><button data-min="4" aria-pressed="${scMin === 4}">ตรง 4+ (${four.length})</button><button data-min="3" aria-pressed="${scMin === 3}">ตรง 3+ (${SC.rows.length})</button><button data-good="1" aria-pressed="${scGood}">มีข่าวดี</button></div>
+  ${L.map(r => `<div class="box"><div class="row"><span class="sym">${esc(short(r.symbol))} <span class="cap">${SX(r.symbol)}</span></span><span class="px">${nf(r.price)} <span class="m">${esc(r.ccy)}</span></span></div><div class="m nm">${esc(r.name)}</div>
+    <div class="row" style="margin-top:8px"><span class="tag buy">ช้อน ${r.buy} จาก 6</span><span class="m">ขาย ${r.sell}</span></div>${votes({ ...r, checks: r.votes.map(v => ({ id: v[0], vote: v[1] })) })}
+    ${r.good.map(g => `<div class="nw"><span class="tag buy">${esc(g.k)}</span> ${/^https:/.test(g.u) ? `<a target="_blank" rel="noopener" href="${esc(g.u)}">${esc(g.t)}</a>` : esc(g.t)} <span class="cap">${esc(g.s)}</span></div>`).join('')}${r.bad ? `<div class="nw"><span class="tag sell">ข่าวเสีย ${r.bad}</span> <span class="cap">อ่านก่อนตัดสินใจ</span></div>` : ''}
+    <div style="margin-top:12px">${have(r.symbol) ? '<span class="cap">อยู่ใน shortlist แล้ว</span>' : `<button class="b" data-add="${esc(r.symbol)}">เพิ่มเข้า shortlist</button>`}</div></div>`).join('') || `<div class="box"><p>วันนี้ไม่มีตัวที่เข้าเกณฑ์นี้</p>${scMin === 4 && SC.rows.length ? '<p class="m">ลองดู “ตรง 3+” ซึ่งเข้มน้อยกว่า</p>' : ''}</div>`}
+  <p class="cap" style="margin-top:14px">คัดด้วยกฎกราฟและคำในพาดหัวข่าว ไม่ใช่คำแนะนำให้ซื้อ</p>`;
+}
+async function loadScan() { const q = seq; try { SC = await api('scan'); } catch (e) { SC = { error: e.message }; } if (q === seq && $('#sc')) $('#sc').innerHTML = scanHtml(); }
+
 const V = {
   login: () => `<h1>Stock Alert</h1><p class="m">ใส่รหัสแอพครั้งแรกครั้งเดียว รหัสอยู่ในแท็บ “APP KEY” ของ Google Sheet ชื่อ Stock Alert</p><form data-f="login"><label>รหัสแอพ<input name="k" type="password" autocomplete="current-password" required></label><p></p><button class="b p w">เปิดแอพ</button></form>`,
   list: () => {
@@ -98,6 +113,7 @@ const V = {
   add: () => `<button class="back" data-go="list">‹ Shortlist</button><h1>เพิ่มหุ้น</h1>
     <form data-f="find"><div class="two"><label>ตลาด<select name="ex"><option value="TSE:">แคนาดา (TSX)</option><option value="CVE:">แคนาดา (TSXV)</option><option value="">อเมริกา</option></select></label><label>สัญลักษณ์<input name="s" placeholder="เช่น RY" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" required></label></div><input type="hidden" name="w"><p></p><button class="b p w">ค้นหา</button></form><div id="found"></div>
     <h2>จาก Wallet</h2><div id="wal"><p class="m">กำลังอ่าน Wallet…</p></div>`,
+  scan: () => `<h1>น่าเข้า</h1><div id="sc">${scanHtml()}</div>`,
   log: () => `<h1>ประวัติเตือน</h1><p class="m">ราคาตอนเตือนเทียบกับตอนนี้ ไว้ดูว่าเกณฑ์ใช้ได้ผลไหม</p>${(S && S.alerts.length ? S.alerts.map(a => { const x = S.stocks.find(s => s.symbol === a.symbol), c = x && x.price && a.price ? (x.price / a.price - 1) * 100 : null; return `<div class="box"><div class="row"><span class="sym">${esc(short(a.symbol))}</span>${tag(a.side)}</div><p class="m">${esc(a.time)} · ${esc(a.reasons)}</p><div class="row"><span>ตอนเตือน ${a.price ? nf(a.price) : '–'}</span><span>${c == null ? 'ไม่ได้ติดตามแล้ว' : `ตอนนี้ ${nf(x.price)} (${sg(c)})`}</span></div></div>`; }).join('') : '<div class="box"><p>ยังไม่มีการเตือน</p><p class="m">เมื่อส่ง LINE ครั้งแรก รายการจะมาอยู่ตรงนี้</p></div>')}`,
   set: () => { const s = (S && S.set) || {}, R = cfgR, f = (k, l) => `<label>${l}<input name="${k}" type="${k === 'WALLET_URL' ? 'url' : 'password'}" autocomplete="off" placeholder="${s[k] ? '••••••••  วางค่าใหม่เพื่อเปลี่ยน' : 'ยังไม่ได้ใส่'}"${R.bad[k] ? ' aria-invalid="true"' : ''}></label>${R.bad[k] ? `<div class="st no">✕ ${esc(R.bad[k])}</div>` : s[k] ? `<div class="st yes">✓ บันทึกแล้ว${R.notes[k] ? ' · ' + esc(R.notes[k]) : ''}</div>` : ''}`;
     return `<h1>ตั้งค่า</h1><p class="m">รหัสที่บันทึกแล้วจะไม่แสดงบนจอ ดูเครื่องหมาย ✓ ใต้ช่องแทน</p><form data-f="cfg"><h2>Wallet</h2><p class="m">อ่านรายชื่อหุ้นอย่างเดียว ไม่แก้อะไรใน Wallet</p>${f('WALLET_URL', 'ลิงก์ Wallet (ลงท้ายด้วย /exec)')}${f('WALLET_KEY', 'รหัส Wallet ของคุณ')}
@@ -112,7 +128,7 @@ const V = {
     <h2>เกณฑ์ของตัวนี้</h2><form data-f="edit"><label>เตือนเมื่อตรงกันกี่ตัว<select name="need">${[[3, '3 ตัว (ปกติ)'], [4, '4 ตัว (เตือนน้อยลง)'], [5, '5 ตัว (แทบไม่เตือน)']].map(o => `<option value="${o[0]}"${o[0] === p.need ? ' selected' : ''}>${o[1]}</option>`).join('')}</select></label><div class="two">${inp('buyRsi', 'RSI ช้อนเมื่อต่ำกว่า', p.buyRsi)}${inp('sellRsi', 'RSI ขายเมื่อเกิน', p.sellRsi)}${inp('near', 'ใกล้เส้น 200 วัน ไม่เกิน %', p.near)}${inp('ext', 'เหนือเส้น 200 วัน เกิน %', p.ext)}${inp('dip', 'ย่อจากจุดสูงสุด เกิน %', p.dip)}</div>${inp('cost', 'ต้นทุนต่อหุ้น (ไม่ใส่ก็ได้)', x.cost)}<p></p><button class="b p w">บันทึกเกณฑ์</button></form><p></p><button class="b d w" data-a="rm">ลบออกจาก shortlist</button>`; }
 };
 function draw() { const v = key ? view : 'login'; app.innerHTML = V[v](); $('#nav').hidden = !key; document.querySelectorAll('nav button').forEach(b => { const on = b.dataset.go === (v === 'one' || v === 'add' ? 'list' : v); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); }); }
-function go(v) { view = v; cfgR = { bad: {}, notes: {} }; seq++; draw(); scrollTo(0, 0); if (v === 'add') wal(); if (v === 'one') detail(); }
+function go(v) { view = v; cfgR = { bad: {}, notes: {} }; seq++; draw(); scrollTo(0, 0); if (v === 'add') wal(); if (v === 'one') detail(); if (v === 'scan') loadScan(); }
 
 async function wal() {
   const q = seq, box = () => q === seq && $('#wal'); try { if (!W) W = await api('wallet'); } catch (e) { if (box()) box().innerHTML = `<p class="m">${esc(e.message)}</p>`; return; }
@@ -133,13 +149,16 @@ async function detail() {
   const q = seq, sym = cur; let d; try { d = await api('detail', { symbol: sym }); } catch (e) { if (q === seq && $('#det')) $('#det').innerHTML = `<p class="m">${esc(e.message)}</p>`; return; }
   if (q !== seq || !$('#det')) return;
   const day = t => new Date(t).toLocaleDateString('th-TH-u-ca-gregory', { day: 'numeric', month: 'short' });
-  $('#det').innerHTML = chart(d) + `<h2>ข่าว 14 วัน${d.news && d.news.some(n => n.bad) ? ` · ข่าวเสีย ${d.news.filter(n => n.bad).length}` : ''}</h2>${d.news === null ? '<p class="m">ดึงข่าวไม่ได้ในตอนนี้</p>' : d.news.length ? `<div class="box">${d.news.filter(n => /^https:/.test(n.u)).map(n => `<div class="li"><a target="_blank" rel="noopener" href="${esc(n.u)}">${esc(n.t)}</a><div class="cap">${n.bad ? `<span class="tag sell">${esc(n.bad)}</span> ` : ''}${esc(n.s)} · ${esc(day(n.d))}</div></div>`).join('')}</div>` : '<p class="m">ไม่พบข่าวล่าสุด</p>'}`;
+  $('#det').innerHTML = chart(d) + `<h2>ข่าว 14 วัน${d.news && d.news.some(n => n.bad) ? ` · ข่าวเสีย ${d.news.filter(n => n.bad).length}` : ''}</h2>${d.news === null ? '<p class="m">ดึงข่าวไม่ได้ในตอนนี้</p>' : d.news.length ? `<div class="box">${d.news.filter(n => /^https:/.test(n.u)).map(n => `<div class="li"><a target="_blank" rel="noopener" href="${esc(n.u)}">${esc(n.t)}</a><div class="cap">${n.bad ? `<span class="tag sell">${esc(n.bad)}</span> ` : n.good ? `<span class="tag buy">${esc(n.good)}</span> ` : ''}${esc(n.s)} · ${esc(day(n.d))}</div></div>`).join('')}</div>` : '<p class="m">ไม่พบข่าวล่าสุด</p>'}`;
   const f = d.fin; if (f) $('#fin').innerHTML = (f.rec ? `<p>ซื้อ ${esc(f.rec.buy)} · ถือ ${esc(f.rec.hold)} · ขาย ${esc(f.rec.sell)} <span class="cap">(${esc(f.rec.period)})</span></p>` : '') + (f.earnings ? `<p>ประกาศงบถัดไป ${esc(f.earnings)}</p>` : '');
 }
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.go) return go(b.dataset.go);
   if (b.dataset.sym) { cur = b.dataset.sym; return go('one'); }
+  if (b.dataset.min) { scMin = +b.dataset.min; $('#sc').innerHTML = scanHtml(); return; }
+  if (b.dataset.good) { scGood = !scGood; $('#sc').innerHTML = scanHtml(); return; }
+  if (b.dataset.add) return busy(b, async () => { put(await api('add', { symbol: b.dataset.add })); if ($('#sc')) $('#sc').innerHTML = scanHtml(); say('เพิ่ม ' + short(b.dataset.add) + ' แล้ว'); });
   const a = b.dataset.a;
   if (a === 'refresh') refresh(b);
   if (a === 'test') busy(b, async () => { const o = $('#tst'); o.innerHTML = ''; try { await api('testLine'); o.innerHTML = '<div class="st yes">✓ ส่งแล้ว ดูใน LINE ได้เลย</div>'; } catch (x) { if (o.isConnected) o.innerHTML = `<div class="st no">✕ ${esc(x.message)}</div>`; } });
