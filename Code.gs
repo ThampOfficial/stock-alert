@@ -313,3 +313,18 @@ function api_(q) {
   }
   throw new Error('unknown action');
 }
+
+// Run in the editor to check the live data. Adds three stocks, prints what the app would show, then removes the ones it added.
+function selfTest() {
+  var t = ['TSE:RY', 'NASDAQ:AAPL', 'TSE:XEQT'], had = list_().map(function (x) { return x.symbol; }), mine = t.filter(function (s) { return had.indexOf(s) < 0; });
+  try {
+    mine.forEach(function (s) { api_({ action: 'add', symbol: s }); });
+    Utilities.sleep(4000);
+    var s = state_(); console.log('now ' + s.now);
+    s.stocks.filter(function (x) { return t.indexOf(x.symbol) >= 0; }).forEach(function (x) { console.log([x.symbol, x.name, x.ccy, x.status, 'price ' + x.price, 'RSI ' + (x.rsi || 0).toFixed(2), 'MA200 ' + (x.ma || 0).toFixed(2), x.side, x.reasons.join('/'), x.time, 'fresh ' + x.fresh].join(' | ')); });
+    t.forEach(function (y) { var d = api_({ action: 'detail', symbol: y }); console.log(y + ' chart days ' + d.close.length + ', 200-day points ' + d.ma.filter(function (v) { return v !== null; }).length + ', news ' + (d.news ? d.news.length + ': ' + (d.news[0] || {}).t : 'failed')); });
+    try { api_({ action: 'add', symbol: 'TSE:RY' }); console.log('duplicate NOT refused'); } catch (e) { console.log('duplicate refused: ' + e.message); }
+    try { api_({ action: 'lookup', symbol: 'TSE:ZZZZQ' }); console.log('bad symbol NOT refused'); } catch (e) { console.log('bad symbol refused: ' + e.message); }
+    console.log('check: ' + JSON.stringify(check_()));
+  } finally { mine.forEach(function (s) { api_({ action: 'remove', symbol: s }); }); console.log('left in shortlist: ' + list_().length); }
+}
