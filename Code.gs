@@ -277,7 +277,7 @@ function load_(st) {
 function hourly() {
   var h = +now_('H'), err = null;
   if (marketWindow(+Utilities.formatDate(new Date(), TZ, 'u'), now_('HH:mm'))) try { check_(); } catch (e) { err = e; }
-  if (h >= 7 && h <= 21 && h % 2 === 1) checkNews_();      // every second hour, weekends too; each bad subject stays quiet for 5 days after it is sent
+  if (h >= 7 && h <= 21) checkNews_();      // every hour in the daytime, weekends too; each bad subject stays quiet for 5 days after it is sent
   if (err) throw err;
 }
 
