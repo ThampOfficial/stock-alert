@@ -222,6 +222,8 @@ function lineReady_() { return !!(props_().getProperty('LINE_TOKEN') && props_()
 function line_(text) {
   var r = UrlFetchApp.fetch('https://api.line.me/v2/bot/message/push', { method: 'post', contentType: 'application/json', muteHttpExceptions: true,
     headers: { Authorization: 'Bearer ' + props_().getProperty('LINE_TOKEN') }, payload: JSON.stringify({ to: props_().getProperty('LINE_TO'), messages: [{ type: 'text', text: text.slice(0, 4900) }] }) });
+  if (r.getResponseCode() === 401) throw new Error('LINE ไม่รับ Channel access token ใส่ใหม่ในหน้าตั้งค่า');
+  if (r.getResponseCode() === 400) throw new Error('LINE ส่งไม่ได้ ตรวจ Your user ID และเช็กว่าเพิ่มบัญชีนั้นเป็นเพื่อนแล้ว (' + (parse_(r.getContentText(), {}).message || '') + ')');
   if (r.getResponseCode() !== 200) throw new Error('LINE ' + r.getResponseCode() + ': ' + (parse_(r.getContentText(), {}).message || ''));
 }
 
@@ -294,6 +296,28 @@ function state_() {
   });
 }
 
+// Nothing is saved unless every field typed looks right. Returns what was wrong per field, or what the live check found.
+function configProblems(v) {
+  var p = {}, t = String(v.LINE_TOKEN || '').trim();
+  if (v.WALLET_URL && !/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(v.WALLET_URL.trim())) p.WALLET_URL = 'ต้องเป็นลิงก์ script.google.com ที่ลงท้ายด้วย /exec';
+  if (t && /^[0-9a-f]{32}$/i.test(t)) p.LINE_TOKEN = 'นี่คือ Channel secret ต้องใช้ Channel access token ซึ่งยาวกว่านี้มาก';
+  else if (t && (t.length < 100 || /\s/.test(t))) p.LINE_TOKEN = 'สั้นไปหรือมีช่องว่าง Channel access token ยาวเกิน 100 ตัวอักษร';
+  if (v.LINE_TO && !/^U[0-9a-f]{32}$/.test(v.LINE_TO.trim())) p.LINE_TO = 'ต้องขึ้นต้นด้วย U ตามด้วยตัวเลขและ a-f อีก 32 ตัว ไม่ใช่ LINE ID ที่ใช้เพิ่มเพื่อน';
+  return p;
+}
+function lineBot_(token) {
+  var r = UrlFetchApp.fetch('https://api.line.me/v2/bot/info', { muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + token } });
+  return r.getResponseCode() === 200 ? parse_(r.getContentText(), {}).displayName || 'LINE' : null;
+}
+function saveConfig_(v) {
+  var bad = configProblems(v), notes = {}, bot = null;
+  if (!bad.LINE_TOKEN && v.LINE_TOKEN && v.LINE_TOKEN.trim() && !(bot = lineBot_(v.LINE_TOKEN.trim()))) bad.LINE_TOKEN = 'LINE ไม่รับ token นี้ กด Issue ใหม่แล้วคัดลอกทั้งเส้นอีกครั้ง';
+  SECRETS.forEach(function (n) { if (!bad[n] && typeof v[n] === 'string' && v[n].trim()) props_().setProperty(n, v[n].trim()); });
+  if (bot) notes.LINE_TOKEN = 'ต่อกับ ' + bot + ' ได้แล้ว';
+  if (v.WALLET_URL || v.WALLET_KEY) try { var w = wallet_(); if (w.ready) notes.WALLET_KEY = 'อ่าน Wallet ได้ ' + w.items.length + ' รายการ'; } catch (e) { bad.WALLET_KEY = e.message; }
+  return Object.assign(state_(), { bad: bad, notes: notes });
+}
+
 function api_(q) {
   var sym = String(q.symbol || '').trim().toUpperCase();
   if (q.symbol !== undefined && !validSymbol(sym)) throw new Error('สัญลักษณ์ไม่ถูกต้อง');
@@ -311,10 +335,7 @@ function api_(q) {
     case 'detail':
       var s = find_(sym), d = load_(list_())[sym].hist, c = d.map(function (r) { return r[1]; }), ma = smaSeries(c, 200), rs = rsiSeries(c), k = Math.max(0, d.length - 252);
       return { dates: d.slice(k).map(function (r) { return r[0]; }), close: c.slice(k), ma: ma.slice(k), rsi: rs.slice(k), news: news_(sym, s.name), fin: finnhub_(sym) };
-    case 'config':
-      SECRETS.forEach(function (n) { var v = q.values && q.values[n]; if (typeof v === 'string' && v.trim()) props_().setProperty(n, v.trim()); });
-      if (q.values && q.values.WALLET_URL && !/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(q.values.WALLET_URL.trim())) { props_().deleteProperty('WALLET_URL'); throw new Error('ลิงก์ Wallet ต้องเป็นลิงก์ script.google.com ที่ลงท้ายด้วย /exec'); }
-      return state_();
+    case 'config': return saveConfig_(q.values || {});
     case 'testLine': if (!lineReady_()) throw new Error('ยังไม่ได้ใส่รหัส LINE'); line_('✅ Stock Alert ต่อ LINE สำเร็จ\n' + APP_URL); return { ok: true };
     case 'check': return check_();
   }

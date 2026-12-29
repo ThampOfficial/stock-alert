@@ -37,6 +37,12 @@ t('symbols and text are safe to put in a formula cell', () => { assert(validSymb
 
 t('news query', () => { assert.equal(ctx.newsQuery('NASDAQ:AAPL', 'Apple Inc'), '"Apple" (stock OR shares) when:14d'); assert.equal(ctx.newsQuery('TSE:XEQT', 'iShares Core Equity ETF Portfolio'), 'XEQT ETF when:30d'); });
 
+t('settings catch the usual LINE mix-ups', () => {
+  const p = ctx.configProblems, tok = 'a'.repeat(170) + '=', id = 'U' + 'ab12'.repeat(8);
+  eq(p({ LINE_TOKEN: tok, LINE_TO: id, WALLET_URL: 'https://script.google.com/macros/s/AB-c_1/exec' }), {}); eq(p({ LINE_TOKEN: '', LINE_TO: '' }), {});
+  assert(/secret/.test(p({ LINE_TOKEN: 'ab12'.repeat(8) }).LINE_TOKEN)); assert(p({ LINE_TOKEN: '1234567890' }).LINE_TOKEN); assert(p({ LINE_TO: 'thamp' }).LINE_TO); assert(p({ WALLET_URL: 'https://x.com' }).WALLET_URL);
+});
+
 // hourly check end to end
 const world = (closes) => {
   const w = { sent: [], state: [], log: [], fail: false, time: '2026-12-29 14:45', ready: true };

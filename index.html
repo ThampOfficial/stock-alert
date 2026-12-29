@@ -45,6 +45,7 @@ label{display:block;font-size:14px;color:var(--mute);margin-top:12px}input,selec
 .li{padding:12px 0;border-top:1px solid var(--line)}.li:first-child{border-top:0}a{color:var(--acc)}
 svg{display:block;width:100%;height:auto;margin-top:8px}.links{display:flex;flex-wrap:wrap;gap:4px 18px}.links a{padding:8px 0}
 #msg{position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom) + 70px);max-width:608px;margin:auto;background:var(--ink);color:var(--bg);padding:12px 16px;border-radius:12px;z-index:5}
+[aria-invalid]{border-color:var(--sell)}.st{font-size:14px;margin-top:4px}.yes{color:var(--buy)}.no{color:var(--sell)}
 ol{padding-left:22px;margin:8px 0}
 </style>
 </head>
@@ -57,7 +58,7 @@ const API = 'https://script.google.com/macros/s/AKfycbzM7qud3XxZsqBKUBcPae4HTDKn
 const $ = s => document.querySelector(s), app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const ls = { get(k) { try { return localStorage.getItem('sa_' + k); } catch { return null; } }, set(k, v) { try { v === null ? localStorage.removeItem('sa_' + k) : localStorage.setItem('sa_' + k, v); } catch { } } };
-let key = ls.get('key'), S = null, W = null, view = 'list', cur = null, seq = 0, err = '';
+let key = ls.get('key'), S = null, W = null, view = 'list', cur = null, seq = 0, err = '', cfgR = { bad: {}, notes: {} };
 try { S = JSON.parse(ls.get('state')); } catch { }
 const SIDE = { buy: 'น่าช้อน', sell: 'น่าพิจารณาขาย', mix: 'สัญญาณขัดกัน', none: 'ยังไม่มีสัญญาณ' };
 const nf = (v, d = 2) => v == null || !isFinite(v) ? '–' : Number(v).toLocaleString('en-CA', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -103,11 +104,11 @@ const V = {
     <form data-f="find"><div class="two"><label>ตลาด<select name="ex"><option value="TSE:">แคนาดา (TSX)</option><option value="CVE:">แคนาดา (TSXV)</option><option value="">อเมริกา</option></select></label><label>สัญลักษณ์<input name="s" placeholder="เช่น RY" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" required></label></div><input type="hidden" name="w"><p></p><button class="b p w">ค้นหา</button></form><div id="found"></div>
     <h2>จาก Wallet</h2><div id="wal"><p class="m">กำลังอ่าน Wallet…</p></div>`,
   log: () => `<h1>ประวัติเตือน</h1><p class="m">ราคาตอนเตือนเทียบกับตอนนี้ ไว้ดูว่าเกณฑ์ใช้ได้ผลไหม</p>${(S && S.alerts.length ? S.alerts.map(a => { const x = S.stocks.find(s => s.symbol === a.symbol), c = x && x.price ? (x.price / a.price - 1) * 100 : null; return `<div class="box"><div class="row"><span class="sym">${esc(short(a.symbol))}</span>${tag(a.side)}</div><p class="m">${esc(a.time)} · ${esc(a.reasons)}</p><div class="row"><span>ตอนเตือน ${nf(a.price)}</span><span>${c == null ? 'ไม่ได้ติดตามแล้ว' : `ตอนนี้ ${nf(x.price)} (${sg(c)})`}</span></div></div>`; }).join('') : '<div class="box"><p>ยังไม่มีการเตือน</p><p class="m">เมื่อส่ง LINE ครั้งแรก รายการจะมาอยู่ตรงนี้</p></div>')}`,
-  set: () => { const s = (S && S.set) || {}, ok = k => s[k] ? 'ใส่แล้ว เว้นว่างไว้เพื่อใช้ค่าเดิม' : 'ยังไม่ได้ใส่', f = (k, l) => `<label>${l}<input name="${k}" type="${k === 'WALLET_URL' ? 'url' : 'password'}" autocomplete="off" placeholder="${ok(k)}"></label>`;
-    return `<h1>ตั้งค่า</h1><form data-f="cfg"><h2>Wallet</h2><p class="m">อ่านรายชื่อหุ้นอย่างเดียว ไม่แก้อะไรใน Wallet</p>${f('WALLET_URL', 'ลิงก์ Wallet (ลงท้ายด้วย /exec)')}${f('WALLET_KEY', 'รหัส Wallet ของคุณ')}
-    <h2>LINE</h2><ol class="m"><li>สร้าง LINE Official Account และเปิด Messaging API</li><li>เพิ่มบัญชีนั้นเป็นเพื่อนใน LINE ของคุณ</li><li>ใน LINE Developers คัดลอก Channel access token (แท็บ Messaging API) และ Your user ID (แท็บ Basic settings)</li></ol>${f('LINE_TOKEN', 'Channel access token')}${f('LINE_TO', 'Your user ID (ขึ้นต้นด้วย U)')}
+  set: () => { const s = (S && S.set) || {}, R = cfgR, f = (k, l) => `<label>${l}<input name="${k}" type="${k === 'WALLET_URL' ? 'url' : 'password'}" autocomplete="off" placeholder="${s[k] ? '••••••••  วางค่าใหม่เพื่อเปลี่ยน' : 'ยังไม่ได้ใส่'}"${R.bad[k] ? ' aria-invalid="true"' : ''}></label>${R.bad[k] ? `<div class="st no">✕ ${esc(R.bad[k])}</div>` : s[k] ? `<div class="st yes">✓ บันทึกแล้ว${R.notes[k] ? ' · ' + esc(R.notes[k]) : ''}</div>` : ''}`;
+    return `<h1>ตั้งค่า</h1><p class="m">รหัสที่บันทึกแล้วจะไม่แสดงบนจอ ดูเครื่องหมาย ✓ ใต้ช่องแทน</p><form data-f="cfg"><h2>Wallet</h2><p class="m">อ่านรายชื่อหุ้นอย่างเดียว ไม่แก้อะไรใน Wallet</p>${f('WALLET_URL', 'ลิงก์ Wallet (ลงท้ายด้วย /exec)')}${f('WALLET_KEY', 'รหัส Wallet ของคุณ')}
+    <h2>LINE</h2><ol class="m"><li>สร้าง LINE Official Account และเปิด Messaging API</li><li>เพิ่มบัญชีนั้นเป็นเพื่อนใน LINE ของคุณ</li><li>ใน LINE Developers เปิดแท็บ Messaging API เลื่อนลงล่างสุด กด Issue ที่ Channel access token (long-lived) แล้วคัดลอก</li><li>Your user ID อยู่ในแท็บ Basic settings ด้านล่าง</li></ol>${f('LINE_TOKEN', 'Channel access token')}${f('LINE_TO', 'Your user ID (ขึ้นต้นด้วย U)')}
     <h2>ข้อมูลหุ้นอเมริกา (ไม่บังคับ)</h2><p class="m">ใช้แสดงความเห็นนักวิเคราะห์และวันประกาศงบ สมัครฟรีที่ finnhub.io</p>${f('FINNHUB_KEY', 'Finnhub API key')}<p></p><button class="b p w">บันทึก</button></form>
-    <p></p><button class="b w" data-a="test">ส่งข้อความทดสอบเข้า LINE</button><p></p><button class="b d w" data-a="out">ออกจากระบบในเครื่องนี้</button>`; },
+    <p></p><button class="b w" data-a="test">ส่งข้อความทดสอบเข้า LINE</button><div id="tst" role="status"></div><p></p><button class="b d w" data-a="out">ออกจากระบบในเครื่องนี้</button>`; },
   one: () => { const x = S.stocks.find(s => s.symbol === cur); if (!x) { view = 'list'; return V.list(); } const p = x.params, t = short(x.symbol), ca = /^(TSE|CVE):/.test(x.symbol), y = t.replace(/\./g, '-') + (/^TSE/.test(x.symbol) ? '.TO' : /^CVE/.test(x.symbol) ? '.V' : '');
     const inp = (n, l, v) => `<label>${l}<input name="${n}" type="number" inputmode="decimal" step="any" value="${v ?? ''}"></label>`;
     return `<button class="back" data-go="list">‹ Shortlist</button><div class="row"><h1>${esc(t)}</h1><span class="px">${nf(x.price)} <span class="m">${esc(x.ccy)}</span></span></div><p class="m">${esc(x.name)} ${pl(x) && '· ' + pl(x)}</p>${x.status === 'ok' ? tag(x.side) + why(x.reasons) + ruler(x) : `<p>${STAT[x.status]}</p>`}
@@ -116,7 +117,7 @@ const V = {
     <h2>เกณฑ์ของตัวนี้</h2><form data-f="edit"><div class="two">${inp('buyRsi', 'ช้อนเมื่อ RSI ต่ำกว่า', p.buyRsi)}${inp('near', 'ช้อนเมื่อห่างเส้นไม่เกิน %', p.near)}${inp('sellRsi', 'ขายเมื่อ RSI เกิน', p.sellRsi)}${inp('ext', 'และเหนือเส้นเกิน %', p.ext)}</div>${inp('cost', 'ต้นทุนต่อหุ้น (ไม่ใส่ก็ได้)', x.cost)}<p></p><button class="b p w">บันทึกเกณฑ์</button></form><p></p><button class="b d w" data-a="rm">ลบออกจาก shortlist</button>`; }
 };
 function draw() { const v = key ? view : 'login'; app.innerHTML = V[v](); $('#nav').hidden = !key; document.querySelectorAll('nav button').forEach(b => { const on = b.dataset.go === (v === 'one' || v === 'add' ? 'list' : v); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); }); }
-function go(v) { view = v; seq++; draw(); scrollTo(0, 0); if (v === 'add') wal(); if (v === 'one') detail(); }
+function go(v) { view = v; cfgR = { bad: {}, notes: {} }; seq++; draw(); scrollTo(0, 0); if (v === 'add') wal(); if (v === 'one') detail(); }
 
 async function wal() {
   const q = seq, box = () => q === seq && $('#wal'); try { if (!W) W = await api('wallet'); } catch (e) { if (box()) box().innerHTML = `<p class="m">${esc(e.message)}</p>`; return; }
@@ -146,7 +147,7 @@ document.addEventListener('click', e => {
   if (b.dataset.sym) { cur = b.dataset.sym; return go('one'); }
   const a = b.dataset.a;
   if (a === 'refresh') refresh(b);
-  if (a === 'test') busy(b, async () => { await api('testLine'); say('ส่งแล้ว ดูใน LINE ได้เลย'); });
+  if (a === 'test') busy(b, async () => { const o = $('#tst'); o.innerHTML = ''; try { await api('testLine'); o.innerHTML = '<div class="st yes">✓ ส่งแล้ว ดูใน LINE ได้เลย</div>'; } catch (x) { if (o.isConnected) o.innerHTML = `<div class="st no">✕ ${esc(x.message)}</div>`; } });
   if (a === 'out') { key = null; S = null; ls.set('key', null); ls.set('state', null); view = 'list'; draw(); }
   if (a === 'rm') { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'กดอีกครั้งเพื่อลบ ' + short(cur); setTimeout(() => { if (b.isConnected && !b.disabled) { delete b.dataset.sure; b.textContent = 'ลบออกจาก shortlist'; } }, 4000); return; } busy(b, async () => { put(await api('remove', { symbol: cur })); go('list'); say('ลบแล้ว'); }); }
   if (a === 'addit') busy(b, async () => { const f = $('form[data-f=find]'); put(await api('add', { symbol: b.dataset.s, walletName: f.w.value, cost: $('#cost').value })); go('list'); say('เพิ่ม ' + short(b.dataset.s) + ' แล้ว'); });
@@ -155,7 +156,7 @@ document.addEventListener('submit', e => {
   e.preventDefault(); const f = e.target, b = f.querySelector('button'), v = Object.fromEntries(new FormData(f));
   if (f.dataset.f === 'login') { key = v.k.trim(); busy(b, async () => { const s = await api('state'); ls.set('key', key); put(s); view = 'list'; draw(); }).then(() => { if (!S) { key = null; draw(); } }); }
   if (f.dataset.f === 'find') busy(b, async () => { $('#found').innerHTML = ''; const q = seq, r = await api('lookup', { symbol: v.ex + v.s.trim().toUpperCase().replace(/\.(TO|V)$/, '') }); if (q !== seq) return; $('#found').innerHTML = `<div class="box"><div class="row"><span class="sym">${esc(short(r.symbol))}</span><span class="px">${nf(r.price)} ${esc(r.ccy)}</span></div><p class="m">${esc(r.name)}</p><label>ต้นทุนต่อหุ้น (ไม่ใส่ก็ได้)<input id="cost" type="number" inputmode="decimal" step="any"></label><p></p><button class="b p w" data-a="addit" data-s="${esc(r.symbol)}">ใช่ตัวนี้ เพิ่มเลย</button></div>`; });
-  if (f.dataset.f === 'cfg') busy(b, async () => { put(await api('config', { values: v })); draw(); say('บันทึกแล้ว'); });
+  if (f.dataset.f === 'cfg') busy(b, async () => { const { bad, notes, ...s } = await api('config', { values: v }); put(s); cfgR = { bad, notes }; const y = scrollY; draw(); scrollTo(0, y); for (const k in bad) if (f.elements[k] && v[k]) $(`[name=${k}]`).value = v[k]; say(Object.keys(bad).length ? 'บางช่องยังไม่ถูกต้อง ดูข้อความสีแดง' : 'บันทึกแล้ว'); });
   if (f.dataset.f === 'edit') busy(b, async () => { put(await api('update', { symbol: cur, cost: v.cost, params: v })); go('one'); say('บันทึกแล้ว'); });
 });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && key && view === 'list') refresh(); });
