@@ -138,6 +138,11 @@ function newsQuery(sym, name, days) {
   var t = sym.split(':').pop(); days = days || 14;
   return isFund(name) ? t + ' ETF when:' + Math.max(days, 30) + 'd' : '"' + shortName(name) + '" (stock OR shares OR company) when:' + days + 'd';
 }
+// A second search that asks for trouble directly, because the general one is ranked by popularity and can miss it.
+function badQuery(sym, name, days) {
+  if (isFund(name)) return newsQuery(sym, name, days);
+  return '"' + shortName(name) + '" (lawsuit OR investigation OR probe OR fraud OR scandal OR "credit rating" OR downgrade OR "cuts guidance" OR "cuts dividend" OR recall OR breach OR hack OR resigns OR "steps down") when:' + (days || 14) + 'd';
+}
 var ALSO = { GOOGL: 'google', GOOG: 'google', META: 'facebook', RY: 'rbc', TD: 'td bank', BMO: 'bmo' };   // other names used in headlines
 function mentions(title, sym, name) {
   var t = sym.split(':').pop(), l = title.toLowerCase(), first = shortName(name).toLowerCase();
@@ -146,11 +151,12 @@ function mentions(title, sym, name) {
 // Law-firm adverts and fund-holding filler flood the feeds and say nothing about the company.
 var JUNK = /law firm|\bLLP\b|class action|shareholder alert|investor alert|deadline (alert|reminder)|lost money|losses in excess|rosen|pomerantz|levi & korsinsky|bragar|faruqi|glancy|robbins geller|kessler topaz|shares (sold|bought|acquired|purchased) by|(sells|buys|acquires|trims|raises|boosts|lowers|cuts|reduces|increases) (its )?(stock |share )?(position|holdings?|stake) in|has \$[\d.,]+ (million|billion) (stock )?(position|holdings|stake)|form (4|fwp|424b|6-k|8-k)\b/i;
 var BAD = [
-  ['คดีหรือการสอบสวน', /\b(lawsuits?|sued|antitrust|investigat\w+|probe[sd]?|fraud|charged with|indict\w*|fined|penalty|subpoena\w*)\b/i],
-  ['ผลประกอบการหรือแนวโน้มแย่ลง', /\b(miss(es|ed) (estimates|expectations|forecasts?|on)|profit warning|warns (on|of|about)|(cuts?|slash(es|ed)|lowers?|lowered|trims|withdraws) (its |full-year |annual |q\d )*(guidance|forecasts?|outlook)|(weak|soft|disappointing) (guidance|outlook|forecast|earnings|results|sales)|(revenue|profit|sales|earnings) (falls?|fell|drops?|dropped|declines?|slumps?|plunges?))\b/i],
+  ['เครดิตหรือการกำกับดูแลบริษัท', /\b((cuts?|lowers?|lowered|downgrade[sd]?|slash(es|ed)?) .{0,40}(credit|debt|bond) rating|(credit|debt|bond) rating (is |was )?(cut|lowered|downgraded)|S&P (cuts?|downgrades?)|scandal|accounting (irregularities|error)|restate(s|ment)|internal controls?|bankruptcy|default(s|ed)?|delist\w*)\b/i],
+  ['คดีหรือการสอบสวน', /\b(lawsuits?|sued|antitrust|investigat\w+|probe[sd]?|fraud|charged with|indict\w*|fined|penalty|subpoena\w*|testif(y|ies|ied)|smuggling)\b/i],
+  ['ผลประกอบการหรือแนวโน้มแย่ลง', /\b(miss(es|ed) (estimates|expectations|forecasts?|on)|profit warning|warns (on|of|about) .{0,30}(profit|sales|revenue|earnings|demand|margins?|costs?)|(cuts?|slash(es|ed)|lowers?|lowered|trims|withdraws) (its |full-year |annual |q\d )*(guidance|forecasts?|outlook)|(weak|soft|disappointing) (guidance|outlook|forecast|earnings|results|sales)|(revenue|profit|sales|earnings) (falls?|fell|drops?|dropped|declines?|slumps?|plunges?))\b/i],
   ['ลดหรืองดปันผล', /\b((cuts?|slash(es|ed)?|suspends?|suspended|reduces?|halts?) .{0,20}(dividend|distribution)|(dividend|distribution) (cut|suspension))\b/i],
   ['ผู้บริหารออก', /\b(CEO|CFO|chief executive|chief financial|chairman)\b.{0,40}\b(resign\w*|steps? down|stepping down|quits?|ousted|fired|departs?|departure)\b/i],
-  ['สินค้า ระบบ หรือข้อห้ามจากรัฐ', /\b(recalls?|data breach|hacked|cyberattack|outage|banned|export (curbs?|ban|controls?|restrictions?)|safety concerns?)\b/i],
+  ['สินค้า ระบบ หรือข้อห้ามจากรัฐ', /\b(recalls?|recalled|breach(ed)?|hack(ed|ers?)?|cyber ?attack\w*|attacker|stole|stolen|outages?|banned|export (curbs?|ban|controls?|restrictions?)|safety concerns?)\b/i],
   ['นักวิเคราะห์ลดคำแนะนำ', /\bdowngrade[sd]?\b/i],
   ['หุ้นร่วง', /\b(plunges?|plunged|tumbles?|tumbled|sinks?|slumps?|slumped|crash(es|ed)?|nosedives?|sell-?off)\b/i]
 ];
@@ -342,6 +348,7 @@ function news_(sym, name, days) {
   var t = sym.split(':').pop(), y = t.replace(/\./g, '-') + (/^TSE:/.test(sym) ? '.TO' : /^CVE:/.test(sym) ? '.V' : ''), all = [], ok = 0;
   var rs = UrlFetchApp.fetchAll([
     { url: 'https://news.google.com/rss/search?hl=en-CA&gl=CA&ceid=CA:en&q=' + encodeURIComponent(newsQuery(sym, name, days)), muteHttpExceptions: true },
+    { url: 'https://news.google.com/rss/search?hl=en-CA&gl=CA&ceid=CA:en&q=' + encodeURIComponent(badQuery(sym, name, days)), muteHttpExceptions: true },
     { url: 'https://feeds.finance.yahoo.com/rss/2.0/headline?region=CA&lang=en-CA&s=' + encodeURIComponent(y), muteHttpExceptions: true }]);
   rs.forEach(function (r) {
     if (r.getResponseCode() !== 200) return;

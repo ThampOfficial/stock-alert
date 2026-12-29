@@ -47,6 +47,8 @@ t('news: junk out, bad flagged, publishers counted', () => {
   const a = ctx.newsAlert(n, now, {}); assert.equal(a.kind, 'คดีหรือการสอบสวน'); assert.equal(a.items.length, 2);
   assert.equal(ctx.newsAlert(n, now, { [a.kind]: now + 1 }), null); assert.equal(ctx.newsAlert(n.slice(0, 1), now, {}), null);
   assert.equal(ctx.badKind('Realty Income raises dividend again'), null); assert.equal(ctx.badKind('Royal Bank CFO steps down'), 'ผู้บริหารออก'); assert(ctx.badKind('Nvidia cuts full-year guidance'));
+  for (const x of ["S&P cuts Nvidia's credit rating", 'Nvidia Credit Rating Cut as Huang Reveals Emergency Plan', "Nvidia stock plunge: How the scandal unfolded"]) assert.equal(ctx.badKind(x), 'เครดิตหรือการกำกับดูแลบริษัท', x);
+  assert(ctx.badKind('Google Says Attacker Copied Code')); assert.equal(ctx.badKind('Microsoft CEO Warns of Growing Global AI Risks'), null); assert.equal(ctx.badKind('Why Alphabet by default wins search'), null);
 });
 
 // hourly check end to end
