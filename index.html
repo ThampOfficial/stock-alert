@@ -32,7 +32,7 @@ button,input,select{font:inherit;color:inherit}button{cursor:pointer;touch-actio
 .sym{font-weight:600;font-size:18px}.px{font-weight:600;font-size:18px;white-space:nowrap}
 .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .tag{display:inline-block;border-radius:6px;padding:1px 8px;font-size:14px;font-weight:600;white-space:nowrap}
-.buy{color:var(--buy);background:var(--buybg)}.sell{color:var(--sell);background:var(--sellbg)}.mix{color:var(--mix);background:var(--mixbg)}.none{color:var(--mute);background:var(--bg)}
+.buy{color:var(--buy);background:var(--buybg)}.sell,.news{color:var(--sell);background:var(--sellbg)}.mix{color:var(--mix);background:var(--mixbg)}.none{color:var(--mute);background:var(--bg)}
 .vt{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;margin-top:12px}.vt span{border-radius:6px;padding:4px 0;text-align:center;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden}
 .cap{font-size:13px;color:var(--mute)}
 nav{position:fixed;inset:auto 0 0;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
@@ -57,7 +57,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const ls = { get(k) { try { return localStorage.getItem('sa_' + k); } catch { return null; } }, set(k, v) { try { v === null ? localStorage.removeItem('sa_' + k) : localStorage.setItem('sa_' + k, v); } catch { } } };
 let key = ls.get('key'), S = null, W = null, view = 'list', cur = null, seq = 0, err = '', cfgR = { bad: {}, notes: {} };
 try { S = JSON.parse(ls.get('state')); if (S.stocks.some(x => !x.checks)) S = null; } catch { S = null; }
-const SIDE = { buy: 'น่าช้อน', sell: 'น่าพิจารณาขาย', mix: 'สัญญาณขัดกัน', none: 'ยังไม่มีสัญญาณ' };
+const SIDE = { buy: 'น่าช้อน', sell: 'น่าพิจารณาขาย', mix: 'สัญญาณขัดกัน', none: 'ยังไม่มีสัญญาณ', news: 'ข่าวเสีย' };
 const nf = (v, d = 2) => v == null || !isFinite(v) ? '–' : Number(v).toLocaleString('en-CA', { minimumFractionDigits: d, maximumFractionDigits: d });
 const sg = (v, d = 1) => v == null ? '–' : (v >= 0 ? '+' : '−') + nf(Math.abs(v), d) + '%';
 const short = s => s.replace(/^.*:/, '');
@@ -98,7 +98,7 @@ const V = {
   add: () => `<button class="back" data-go="list">‹ Shortlist</button><h1>เพิ่มหุ้น</h1>
     <form data-f="find"><div class="two"><label>ตลาด<select name="ex"><option value="TSE:">แคนาดา (TSX)</option><option value="CVE:">แคนาดา (TSXV)</option><option value="">อเมริกา</option></select></label><label>สัญลักษณ์<input name="s" placeholder="เช่น RY" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" required></label></div><input type="hidden" name="w"><p></p><button class="b p w">ค้นหา</button></form><div id="found"></div>
     <h2>จาก Wallet</h2><div id="wal"><p class="m">กำลังอ่าน Wallet…</p></div>`,
-  log: () => `<h1>ประวัติเตือน</h1><p class="m">ราคาตอนเตือนเทียบกับตอนนี้ ไว้ดูว่าเกณฑ์ใช้ได้ผลไหม</p>${(S && S.alerts.length ? S.alerts.map(a => { const x = S.stocks.find(s => s.symbol === a.symbol), c = x && x.price ? (x.price / a.price - 1) * 100 : null; return `<div class="box"><div class="row"><span class="sym">${esc(short(a.symbol))}</span>${tag(a.side)}</div><p class="m">${esc(a.time)} · ${esc(a.reasons)}</p><div class="row"><span>ตอนเตือน ${nf(a.price)}</span><span>${c == null ? 'ไม่ได้ติดตามแล้ว' : `ตอนนี้ ${nf(x.price)} (${sg(c)})`}</span></div></div>`; }).join('') : '<div class="box"><p>ยังไม่มีการเตือน</p><p class="m">เมื่อส่ง LINE ครั้งแรก รายการจะมาอยู่ตรงนี้</p></div>')}`,
+  log: () => `<h1>ประวัติเตือน</h1><p class="m">ราคาตอนเตือนเทียบกับตอนนี้ ไว้ดูว่าเกณฑ์ใช้ได้ผลไหม</p>${(S && S.alerts.length ? S.alerts.map(a => { const x = S.stocks.find(s => s.symbol === a.symbol), c = x && x.price && a.price ? (x.price / a.price - 1) * 100 : null; return `<div class="box"><div class="row"><span class="sym">${esc(short(a.symbol))}</span>${tag(a.side)}</div><p class="m">${esc(a.time)} · ${esc(a.reasons)}</p><div class="row"><span>ตอนเตือน ${a.price ? nf(a.price) : '–'}</span><span>${c == null ? 'ไม่ได้ติดตามแล้ว' : `ตอนนี้ ${nf(x.price)} (${sg(c)})`}</span></div></div>`; }).join('') : '<div class="box"><p>ยังไม่มีการเตือน</p><p class="m">เมื่อส่ง LINE ครั้งแรก รายการจะมาอยู่ตรงนี้</p></div>')}`,
   set: () => { const s = (S && S.set) || {}, R = cfgR, f = (k, l) => `<label>${l}<input name="${k}" type="${k === 'WALLET_URL' ? 'url' : 'password'}" autocomplete="off" placeholder="${s[k] ? '••••••••  วางค่าใหม่เพื่อเปลี่ยน' : 'ยังไม่ได้ใส่'}"${R.bad[k] ? ' aria-invalid="true"' : ''}></label>${R.bad[k] ? `<div class="st no">✕ ${esc(R.bad[k])}</div>` : s[k] ? `<div class="st yes">✓ บันทึกแล้ว${R.notes[k] ? ' · ' + esc(R.notes[k]) : ''}</div>` : ''}`;
     return `<h1>ตั้งค่า</h1><p class="m">รหัสที่บันทึกแล้วจะไม่แสดงบนจอ ดูเครื่องหมาย ✓ ใต้ช่องแทน</p><form data-f="cfg"><h2>Wallet</h2><p class="m">อ่านรายชื่อหุ้นอย่างเดียว ไม่แก้อะไรใน Wallet</p>${f('WALLET_URL', 'ลิงก์ Wallet (ลงท้ายด้วย /exec)')}${f('WALLET_KEY', 'รหัส Wallet ของคุณ')}
     <h2>LINE</h2><ol class="m"><li>สร้าง LINE Official Account และเปิด Messaging API</li><li>เพิ่มบัญชีนั้นเป็นเพื่อนใน LINE ของคุณ</li><li>ใน LINE Developers เปิดแท็บ Messaging API เลื่อนลงล่างสุด กด Issue ที่ Channel access token (long-lived) แล้วคัดลอก</li><li>Your user ID อยู่ในแท็บ Basic settings ด้านล่าง</li></ol>${f('LINE_TOKEN', 'Channel access token')}${f('LINE_TO', 'Your user ID (ขึ้นต้นด้วย U)')}
@@ -133,7 +133,7 @@ async function detail() {
   const q = seq, sym = cur; let d; try { d = await api('detail', { symbol: sym }); } catch (e) { if (q === seq && $('#det')) $('#det').innerHTML = `<p class="m">${esc(e.message)}</p>`; return; }
   if (q !== seq || !$('#det')) return;
   const day = t => new Date(t).toLocaleDateString('th-TH-u-ca-gregory', { day: 'numeric', month: 'short' });
-  $('#det').innerHTML = chart(d) + `<h2>ข่าวล่าสุด</h2>${d.news === null ? '<p class="m">ดึงข่าวไม่ได้ในตอนนี้</p>' : d.news.length ? `<div class="box">${d.news.filter(n => /^https:/.test(n.u)).map(n => `<div class="li"><a target="_blank" rel="noopener" href="${esc(n.u)}">${esc(n.t)}</a><div class="cap">${esc(day(n.d))}</div></div>`).join('')}</div>` : '<p class="m">ไม่พบข่าวล่าสุด</p>'}`;
+  $('#det').innerHTML = chart(d) + `<h2>ข่าว 14 วัน${d.news && d.news.some(n => n.bad) ? ` · ข่าวเสีย ${d.news.filter(n => n.bad).length}` : ''}</h2>${d.news === null ? '<p class="m">ดึงข่าวไม่ได้ในตอนนี้</p>' : d.news.length ? `<div class="box">${d.news.filter(n => /^https:/.test(n.u)).map(n => `<div class="li"><a target="_blank" rel="noopener" href="${esc(n.u)}">${esc(n.t)}</a><div class="cap">${n.bad ? `<span class="tag sell">${esc(n.bad)}</span> ` : ''}${esc(n.s)} · ${esc(day(n.d))}</div></div>`).join('')}</div>` : '<p class="m">ไม่พบข่าวล่าสุด</p>'}`;
   const f = d.fin; if (f) $('#fin').innerHTML = (f.rec ? `<p>ซื้อ ${esc(f.rec.buy)} · ถือ ${esc(f.rec.hold)} · ขาย ${esc(f.rec.sell)} <span class="cap">(${esc(f.rec.period)})</span></p>` : '') + (f.earnings ? `<p>ประกาศงบถัดไป ${esc(f.earnings)}</p>` : '');
 }
 document.addEventListener('click', e => {

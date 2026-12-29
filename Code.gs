@@ -131,10 +131,55 @@ function walletHoldings(priv, d) {
   return out;
 }
 
+function isFund(name) { return /ETF|Fund|Portfolio|Index|iShares|Vanguard/i.test(name); }
+function shortName(name) { return name.replace(/["()]/g, ' ').replace(/[\s,]+(Inc|Corp|Corporation|Ltd|Limited|Co|Company|Plc|Trust Units|Class [A-Z])\.?(?=\s|$)/gi, '').replace(/\.com\b/i, '').replace(/\s+/g, ' ').trim(); }
 // Company name as a phrase; for funds the ticker, which is what headlines use.
-function newsQuery(sym, name) {
-  var t = sym.split(':').pop(), n = name.replace(/["()]/g, ' ').replace(/[\s,]+(Inc|Corp|Corporation|Ltd|Limited|Co|Company|Plc|Trust Units|Class [A-Z])\.?(?=\s|$)/gi, '').replace(/\s+/g, ' ').trim();
-  return /ETF|Fund|Portfolio|Index|iShares|Vanguard/i.test(name) ? t + ' ETF when:30d' : '"' + n + '" (stock OR shares) when:14d';
+function newsQuery(sym, name, days) {
+  var t = sym.split(':').pop(); days = days || 14;
+  return isFund(name) ? t + ' ETF when:' + Math.max(days, 30) + 'd' : '"' + shortName(name) + '" (stock OR shares OR company) when:' + days + 'd';
+}
+var ALSO = { GOOGL: 'google', GOOG: 'google', META: 'facebook', RY: 'rbc', TD: 'td bank', BMO: 'bmo' };   // other names used in headlines
+function mentions(title, sym, name) {
+  var t = sym.split(':').pop(), l = title.toLowerCase(), first = shortName(name).toLowerCase();
+  return l.indexOf(first) >= 0 || (ALSO[t] && l.indexOf(ALSO[t]) >= 0) || (t.length >= 3 && new RegExp('\\b' + t.replace(/\W/g, '\\$&') + '\\b').test(title)) || new RegExp('[(:]\\s*' + t.replace(/\W/g, '\\$&') + '\\)').test(title);
+}
+// Law-firm adverts and fund-holding filler flood the feeds and say nothing about the company.
+var JUNK = /law firm|\bLLP\b|class action|shareholder alert|investor alert|deadline (alert|reminder)|lost money|losses in excess|rosen|pomerantz|levi & korsinsky|bragar|faruqi|glancy|robbins geller|kessler topaz|shares (sold|bought|acquired|purchased) by|(sells|buys|acquires|trims|raises|boosts|lowers|cuts|reduces|increases) (its )?(stock |share )?(position|holdings?|stake) in|has \$[\d.,]+ (million|billion) (stock )?(position|holdings|stake)|form (4|fwp|424b|6-k|8-k)\b/i;
+var BAD = [
+  ['คดีหรือการสอบสวน', /\b(lawsuits?|sued|antitrust|investigat\w+|probe[sd]?|fraud|charged with|indict\w*|fined|penalty|subpoena\w*)\b/i],
+  ['ผลประกอบการหรือแนวโน้มแย่ลง', /\b(miss(es|ed) (estimates|expectations|forecasts?|on)|profit warning|warns (on|of|about)|(cuts?|slash(es|ed)|lowers?|lowered|trims|withdraws) (its |full-year |annual |q\d )*(guidance|forecasts?|outlook)|(weak|soft|disappointing) (guidance|outlook|forecast|earnings|results|sales)|(revenue|profit|sales|earnings) (falls?|fell|drops?|dropped|declines?|slumps?|plunges?))\b/i],
+  ['ลดหรืองดปันผล', /\b((cuts?|slash(es|ed)?|suspends?|suspended|reduces?|halts?) .{0,20}(dividend|distribution)|(dividend|distribution) (cut|suspension))\b/i],
+  ['ผู้บริหารออก', /\b(CEO|CFO|chief executive|chief financial|chairman)\b.{0,40}\b(resign\w*|steps? down|stepping down|quits?|ousted|fired|departs?|departure)\b/i],
+  ['สินค้า ระบบ หรือข้อห้ามจากรัฐ', /\b(recalls?|data breach|hacked|cyberattack|outage|banned|export (curbs?|ban|controls?|restrictions?)|safety concerns?)\b/i],
+  ['นักวิเคราะห์ลดคำแนะนำ', /\bdowngrade[sd]?\b/i],
+  ['หุ้นร่วง', /\b(plunges?|plunged|tumbles?|tumbled|sinks?|slumps?|slumped|crash(es|ed)?|nosedives?|sell-?off)\b/i]
+];
+function badKind(title) { for (var i = 0; i < BAD.length; i++) if (BAD[i][1].test(title)) return BAD[i][0]; return null; }
+
+function tidyNews(all, sym, name, since) {
+  var seen = {}, fund = isFund(name);
+  return all.map(function (n) {
+    var k = n.t.lastIndexOf(' - '), t = n.t, s = n.s; if (k > 20) { s = s || t.slice(k + 3); t = t.slice(0, k); } return { t: t.trim(), s: s || 'Yahoo Finance', u: n.u, d: n.d };
+  }).filter(function (n) {
+    var key = n.t.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 60);
+    if (!key || seen[key] || n.d < since || JUNK.test(n.t) || (!fund && !mentions(n.t, sym, name))) return false; return seen[key] = true;
+  }).map(function (n) { var b = fund ? null : badKind(n.t); if (b) n.bad = b; return n; }).sort(function (a, b) { return b.d - a.d; });
+}
+
+// Worth a LINE message: two publishers on the same serious subject, or three on any bad subject, within 36 hours.
+function newsAlert(list, now, quiet) {
+  var soft = ['นักวิเคราะห์ลดคำแนะนำ', 'หุ้นร่วง'], by = {}, pubs = {}, rec = list.filter(function (n) { return n.bad && now - n.d < 36 * 36e5; });
+  rec.forEach(function (n) { (by[n.bad] = by[n.bad] || {})[n.s] = 1; pubs[n.s] = 1; });
+  var kinds = Object.keys(by).sort(function (a, b) { return (soft.indexOf(a) >= 0) - (soft.indexOf(b) >= 0) || Object.keys(by[b]).length - Object.keys(by[a]).length; });
+  var hit = kinds.filter(function (k) { return soft.indexOf(k) < 0 && Object.keys(by[k]).length >= 2; })[0] || (Object.keys(pubs).length >= 3 ? kinds[0] : null);
+  if (!hit || (quiet || {})[hit] > now) return null;
+  var it = rec.filter(function (n) { return n.bad === hit; }).concat(rec.filter(function (n) { return n.bad !== hit; })), used = {};
+  return { kind: hit, pubs: Object.keys(pubs).length, items: it.filter(function (n) { if (used[n.s]) return false; return used[n.s] = true; }).slice(0, 4) };
+}
+function buildNewsMessage(list) {
+  return list.map(function (x) {
+    return '📰 ข่าวเสียที่ควรอ่าน\n' + x.symbol + ' ' + x.name + (x.change === null ? '' : '\nราคาล่าสุด ' + (x.change >= 0 ? '+' : '') + x.change.toFixed(1) + '%') + '\n' + x.kind + '\n' + x.items.map(function (n) { return '• ' + n.t + ' (' + n.s + ')'; }).join('\n');
+  }).join('\n\n') + '\n\nคัดจากคำในพาดหัว อาจผิดได้ อ่านข่าวเต็มก่อนตัดสินใจ\n' + APP_URL;
 }
 
 function validSymbol(s) { return /^((TSE|CVE|NASDAQ|NYSE|NYSEARCA|BATS):)?[A-Z0-9][A-Z0-9.\-]{0,11}$/.test(s); }
@@ -219,8 +264,33 @@ function load_(st) {
 // ===== hourly check =====
 
 function hourly() {
-  if (!marketWindow(+Utilities.formatDate(new Date(), TZ, 'u'), now_('HH:mm'))) return;
-  check_();
+  var h = +now_('H'), err = null;
+  if (marketWindow(+Utilities.formatDate(new Date(), TZ, 'u'), now_('HH:mm'))) try { check_(); } catch (e) { err = e; }
+  if (h >= 7 && h <= 21 && h % 2 === 1) checkNews_();      // every second hour, weekends too; each bad subject stays quiet for 5 days after it is sent
+  if (err) throw err;
+}
+
+function checkNews_() {
+  if (!lineReady_()) return { sent: 0, why: 'line' };
+  var st = list_().filter(function (x) { return !isFund(x.name); }); if (!st.length) return { sent: 0 };
+  var quiet = parse_(props_().getProperty('NEWS_QUIET'), {}), now = Date.now(), out = [], v = tab_(T_LIVE).getDataRange().getValues(), ch = {};
+  v.forEach(function (r) { ch[r[0]] = typeof r[3] === 'number' ? r[3] : null; });
+  st.forEach(function (x) {
+    var a; try { a = newsAlert(news_(x.symbol, x.name, 3) || [], now, quiet[x.symbol]); } catch (e) { console.warn(x.symbol + ' news: ' + e.message); return; }
+    if (a) out.push({ symbol: x.symbol, name: x.name, ccy: x.ccy, change: ch[x.symbol] === undefined ? null : ch[x.symbol], kind: a.kind, items: a.items });
+  });
+  if (!out.length) return { sent: 0 };
+  line_(buildNewsMessage(out));                            // throws if LINE refuses, so nothing is marked as sent
+  var g = tab_(T_LOG), next = {};
+  Object.keys(quiet).forEach(function (s) { Object.keys(quiet[s]).forEach(function (k) { if (quiet[s][k] > now) (next[s] = next[s] || {})[k] = quiet[s][k]; }); });
+  out.forEach(function (x) { (next[x.symbol] = next[x.symbol] || {})[x.kind] = now + 5 * 864e5; var p = v.filter(function (r) { return r[0] === x.symbol; })[0]; g.appendRow([now_(), x.symbol, 'news', cleanText(x.kind + ': ' + x.items[0].t, 300), p && typeof p[1] === 'number' ? p[1] : '', x.ccy]); });
+  props_().setProperty('NEWS_QUIET', JSON.stringify(next));
+  return { sent: out.length };
+}
+// Run in the editor: prints what the news filter keeps and flags for the shortlist. Sends nothing.
+function newsTest() {
+  list_().forEach(function (x) { var n = news_(x.symbol, x.name, 14) || [], a = newsAlert(n, Date.now(), {});
+    console.log(x.symbol + ' kept ' + n.length + ', publishers ' + Object.keys(n.reduce(function (o, i) { o[i.s] = 1; return o; }, {})).length + ', alert now: ' + (a ? a.kind : 'no') + '\nBAD ' + n.filter(function (i) { return i.bad; }).map(function (i) { return '[' + i.bad + '] ' + i.t + ' (' + i.s + ')'; }).join('\nBAD ') + '\nOK ' + n.filter(function (i) { return !i.bad; }).slice(0, 8).map(function (i) { return i.t; }).join('\nOK ')); });
 }
 
 function check_() {
@@ -267,16 +337,21 @@ function wallet_() {
 
 // ===== extras from the internet =====
 
-function news_(sym, name) {
-  var q = newsQuery(sym, name), out = [];
-  try {
-    var x = UrlFetchApp.fetch('https://news.google.com/rss/search?hl=en-CA&gl=CA&ceid=CA:en&q=' + encodeURIComponent(q), { muteHttpExceptions: true });
-    if (x.getResponseCode() === 200) XmlService.parse(x.getContentText()).getRootElement().getChild('channel').getChildren('item').slice(0, 8)   // the 8 most relevant, then newest first
-      .forEach(function (i) {
-      out.push({ t: i.getChildText('title'), u: i.getChildText('link'), d: new Date(i.getChildText('pubDate')).getTime() });
-    });
-  } catch (e) { return null; }
-  return out.sort(function (a, b) { return b.d - a.d; });
+// Google News (many publishers) and Yahoo Finance's own feed for the ticker, merged. null = neither could be read.
+function news_(sym, name, days) {
+  var t = sym.split(':').pop(), y = t.replace(/\./g, '-') + (/^TSE:/.test(sym) ? '.TO' : /^CVE:/.test(sym) ? '.V' : ''), all = [], ok = 0;
+  var rs = UrlFetchApp.fetchAll([
+    { url: 'https://news.google.com/rss/search?hl=en-CA&gl=CA&ceid=CA:en&q=' + encodeURIComponent(newsQuery(sym, name, days)), muteHttpExceptions: true },
+    { url: 'https://feeds.finance.yahoo.com/rss/2.0/headline?region=CA&lang=en-CA&s=' + encodeURIComponent(y), muteHttpExceptions: true }]);
+  rs.forEach(function (r) {
+    if (r.getResponseCode() !== 200) return;
+    try {
+      XmlService.parse(r.getContentText()).getRootElement().getChild('channel').getChildren('item').slice(0, 60).forEach(function (i) {
+        all.push({ t: i.getChildText('title') || '', s: i.getChildText('source') || '', u: i.getChildText('link') || '', d: new Date(i.getChildText('pubDate')).getTime() || 0 });
+      }); ok++;
+    } catch (e) { console.warn(sym + ' news: ' + e.message); }
+  });
+  return ok ? tidyNews(all, sym, name, Date.now() - (days || 14) * 864e5) : null;
 }
 
 function finnhub_(sym) {                 // free tier covers US listings only; TSX gets links in the app instead
@@ -297,6 +372,8 @@ function doPost(e) {
   else try { o = api_(q); } catch (x) { o = { error: String(x && x.message || x) }; }
   return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
 }
+
+function newsTop_(sym, name) { try { var n = news_(sym, name, 14); return n && n.filter(function (x) { return x.bad; }).slice(0, 10).concat(n.filter(function (x) { return !x.bad; }).slice(0, 15)).sort(function (a, b) { return b.d - a.d; }); } catch (e) { return null; } }
 
 function lookup_(sym) {
   var c = tab_(T_LIVE).getRange('H1:J1'); c.setFormulas([['name', 'price', 'currency'].map(function (a) { return '=IFERROR(GOOGLEFINANCE("' + sym + '","' + a + '"),"")'; })]); SpreadsheetApp.flush();
@@ -362,7 +439,7 @@ function api_(q) {
     case 'remove': locked_(function () { tab_(T_LIST).deleteRow(find_(sym).row); rebuild_(); }); return state_();
     case 'detail':
       var s = find_(sym), d = load_(list_())[sym].hist, c = d.map(function (r) { return r[1]; }), ma = smaSeries(c, 200), rs = rsiSeries(c), k = Math.max(0, d.length - 252);
-      return { dates: d.slice(k).map(function (r) { return r[0]; }), close: c.slice(k), ma: ma.slice(k), rsi: rs.slice(k), news: news_(sym, s.name), fin: finnhub_(sym) };
+      return { dates: d.slice(k).map(function (r) { return r[0]; }), close: c.slice(k), ma: ma.slice(k), rsi: rs.slice(k), news: newsTop_(sym, s.name), fin: finnhub_(sym) };
     case 'config': return saveConfig_(q.values || {});
     case 'testLine': if (!lineReady_()) throw new Error('ยังไม่ได้ใส่รหัส LINE'); line_('✅ Stock Alert ต่อ LINE สำเร็จ\n' + APP_URL); return { ok: true };
     case 'check': return check_();

@@ -32,12 +32,21 @@ t('wallet: overrides, deletes, kinds', () => {
 });
 t('symbols and text are safe to put in a formula cell', () => { assert(validSymbol('TSE:RY') && validSymbol('BRK.B')); assert(!validSymbol('RY","x') && !validSymbol('=A1')); assert.equal(cleanText('=HYPERLINK(1)', 50), 'HYPERLINK(1)'); });
 
-t('news query', () => { assert.equal(ctx.newsQuery('NASDAQ:AAPL', 'Apple Inc'), '"Apple" (stock OR shares) when:14d'); assert.equal(ctx.newsQuery('TSE:XEQT', 'iShares Core Equity ETF Portfolio'), 'XEQT ETF when:30d'); });
+t('news query', () => { assert.equal(ctx.newsQuery('NASDAQ:AAPL', 'Apple Inc'), '"Apple" (stock OR shares OR company) when:14d'); assert.equal(ctx.newsQuery('TSE:XEQT', 'iShares Core Equity ETF Portfolio'), 'XEQT ETF when:30d'); });
 
 t('settings catch the usual LINE mix-ups', () => {
   const p = ctx.configProblems, tok = 'a'.repeat(170) + '=', id = 'U' + 'ab12'.repeat(8);
   eq(p({ LINE_TOKEN: tok, LINE_TO: id, WALLET_URL: 'https://script.google.com/macros/s/AB-c_1/exec' }), {}); eq(p({ LINE_TOKEN: '', LINE_TO: '' }), {});
   assert(/secret/.test(p({ LINE_TOKEN: 'ab12'.repeat(8) }).LINE_TOKEN)); assert(p({ LINE_TOKEN: '1234567890' }).LINE_TOKEN); assert(p({ LINE_TO: 'thamp' }).LINE_TO); assert(p({ WALLET_URL: 'https://x.com' }).WALLET_URL);
+});
+
+t('news: junk out, bad flagged, publishers counted', () => {
+  const now = 1e12, h = 36e5, mk = (t, ago = 1) => ({ t, s: '', u: 'https://x', d: now - ago * h });
+  const raw = [mk('Google sued by states over ad tech - Reuters'), mk('Alphabet faces new antitrust lawsuit from states - Bloomberg'), mk('Alphabet faces new antitrust lawsuit from states - MSN'), mk('Rosen Law Firm reminds Alphabet investors of lawsuit - GlobeNewswire'), mk('Smith Wealth buys shares of Tesla - X'), mk('Alphabet unveils new model for developers - CNBC'), mk('Alphabet probe widens in Europe - FT', 60)];
+  const n = ctx.tidyNews(raw, 'NASDAQ:GOOGL', 'Alphabet Inc Class A', now - 14 * 864e5); assert.equal(n.length, 4, JSON.stringify(n)); assert.equal(n.filter(x => x.bad).length, 3);
+  const a = ctx.newsAlert(n, now, {}); assert.equal(a.kind, 'คดีหรือการสอบสวน'); assert.equal(a.items.length, 2);
+  assert.equal(ctx.newsAlert(n, now, { [a.kind]: now + 1 }), null); assert.equal(ctx.newsAlert(n.slice(0, 1), now, {}), null);
+  assert.equal(ctx.badKind('Realty Income raises dividend again'), null); assert.equal(ctx.badKind('Royal Bank CFO steps down'), 'ผู้บริหารออก'); assert(ctx.badKind('Nvidia cuts full-year guidance'));
 });
 
 // hourly check end to end
