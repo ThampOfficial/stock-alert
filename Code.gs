@@ -149,7 +149,7 @@ function mentions(title, sym, name) {
   return l.indexOf(first) >= 0 || (ALSO[t] && l.indexOf(ALSO[t]) >= 0) || (t.length >= 3 && new RegExp('\\b' + t.replace(/\W/g, '\\$&') + '\\b').test(title)) || new RegExp('[(:]\\s*' + t.replace(/\W/g, '\\$&') + '\\)').test(title);
 }
 // Law-firm adverts and fund-holding filler flood the feeds and say nothing about the company.
-var JUNK = /law firm|\bLLP\b|class action|opportunity to lead|shareholder alert|investor alert|deadline (alert|reminder)|lost money|losses in excess|rosen|pomerantz|levi & korsinsky|bragar|faruqi|glancy|robbins geller|kessler topaz|shares (sold|bought|acquired|purchased) by|(sells|buys|acquires|trims|raises|boosts|lowers|cuts|reduces|increases) (its )?(stock |share )?(position|holdings?|stake) in|has \$[\d.,]+ (million|billion) (stock )?(position|holdings|stake)|form (4|fwp|424b|6-k|8-k)\b/i;
+var JUNK = /law firm|\bLLP\b|class action|opportunity to lead|shareholder alert|investor alert|deadline (alert|reminder)|lost money|losses in excess|rosen|pomerantz|levi & korsinsky|bragar|faruqi|glancy|robbins geller|kessler topaz|shares (sold|bought|acquired|purchased) by|(sells|buys|acquires|trims|raises|boosts|lowers|cuts|reduces|increases) (its )?(stock |share )?(position|holdings?|stake) in|has \$[\d.,]+ (million|billion) (stock )?(position|holdings|stake)|amazon (rain ?forest|wood|river|jungle|basin|soy|timber|deforest\w*)|form (4|fwp|424b|6-k|8-k)\b/i;
 var BAD = [
   ['เครดิตหรือการกำกับดูแลบริษัท', /\b((cuts?|lowers?|lowered|downgrade[sd]?|slash(es|ed)?) .{0,40}(credit|debt|bond) rating|(credit|debt|bond) rating (is |was )?(cut|lowered|downgraded)|S&P (cuts?|downgrades?)|scandal|accounting (irregularities|error)|restate(s|ment)|internal controls?|bankruptcy|defaults? on|defaulted|delist\w*)\b/i],
   ['คดีหรือการสอบสวน', /\b(lawsuits?|sued|antitrust|investigat\w+|probe[sd]?|fraud|charged with|indict\w*|fined|penalty|subpoena\w*|testif(y|ies|ied)|smuggling)\b/i],
@@ -177,12 +177,14 @@ function tidyNews(all, sym, name, since) {
   }).map(function (n) { var b = fund ? null : badKind(n.t); if (b) { n.bad = b; n.lead = isSubject(n.t, b, sym, name); } return n; }).sort(function (a, b) { return b.d - a.d; });
 }
 
-// Worth a LINE message: two publishers on the same serious subject, or three on any bad subject, within 36 hours.
-function newsAlert(list, now, quiet) {
+// Worth a LINE message within 36 hours: four publishers on the same serious subject (any subject: five).
+// If the share price is down 2% or more, two (three) are enough, so smaller companies with little coverage still get through.
+function newsAlert(list, now, quiet, change) {
+  var min = typeof change === 'number' && change <= -2 ? 2 : 4;
   var soft = ['นักวิเคราะห์ลดคำแนะนำ', 'หุ้นร่วง'], by = {}, pubs = {}, rec = list.filter(function (n) { return n.bad && n.lead && now - n.d < 36 * 36e5; });
   rec.forEach(function (n) { (by[n.bad] = by[n.bad] || {})[n.s] = 1; pubs[n.s] = 1; });
   var kinds = Object.keys(by).sort(function (a, b) { return (soft.indexOf(a) >= 0) - (soft.indexOf(b) >= 0) || Object.keys(by[b]).length - Object.keys(by[a]).length; });
-  var hit = kinds.filter(function (k) { return soft.indexOf(k) < 0 && Object.keys(by[k]).length >= 2; })[0] || (Object.keys(pubs).length >= 3 ? kinds[0] : null);
+  var hit = kinds.filter(function (k) { return soft.indexOf(k) < 0 && Object.keys(by[k]).length >= min; })[0] || (Object.keys(pubs).length >= min + 1 ? kinds[0] : null);
   if (!hit || (quiet || {})[hit] > now) return null;
   var it = rec.filter(function (n) { return n.bad === hit; }).concat(rec.filter(function (n) { return n.bad !== hit; })), used = {};
   return { kind: hit, pubs: Object.keys(pubs).length, items: it.filter(function (n) { if (used[n.s]) return false; return used[n.s] = true; }).slice(0, 4) };
@@ -287,7 +289,7 @@ function checkNews_() {
   var quiet = parse_(props_().getProperty('NEWS_QUIET'), {}), now = Date.now(), out = [], v = tab_(T_LIVE).getDataRange().getValues(), ch = {};
   v.forEach(function (r) { ch[r[0]] = typeof r[3] === 'number' ? r[3] : null; });
   st.forEach(function (x) {
-    var a; try { a = newsAlert(news_(x.symbol, x.name, 3) || [], now, quiet[x.symbol]); } catch (e) { console.warn(x.symbol + ' news: ' + e.message); return; }
+    var a; try { a = newsAlert(news_(x.symbol, x.name, 3) || [], now, quiet[x.symbol], ch[x.symbol]); } catch (e) { console.warn(x.symbol + ' news: ' + e.message); return; }
     if (a) out.push({ symbol: x.symbol, name: x.name, ccy: x.ccy, change: ch[x.symbol] === undefined ? null : ch[x.symbol], kind: a.kind, items: a.items });
   });
   if (!out.length) return { sent: 0 };
@@ -300,7 +302,7 @@ function checkNews_() {
 }
 // Run in the editor: prints what the news filter keeps and flags for the shortlist. Sends nothing.
 function newsTest() {
-  list_().forEach(function (x) { var n = news_(x.symbol, x.name, 14) || [], a = newsAlert(n, Date.now(), {});
+  list_().forEach(function (x) { var n = news_(x.symbol, x.name, 14) || [], a = newsAlert(n, Date.now(), {}, null);
     console.log(x.symbol + ' kept ' + n.length + ', publishers ' + Object.keys(n.reduce(function (o, i) { o[i.s] = 1; return o; }, {})).length + ', alert now: ' + (a ? a.kind : 'no') + '\nBAD ' + n.filter(function (i) { return i.bad; }).map(function (i) { return '[' + i.bad + '] ' + i.t + ' (' + i.s + ')'; }).join('\nBAD ') + '\nOK ' + n.filter(function (i) { return !i.bad; }).slice(0, 8).map(function (i) { return i.t; }).join('\nOK ')); });
 }
 
